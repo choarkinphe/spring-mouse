@@ -3,6 +3,9 @@ import { GEMINI_CONFIG } from "@/lib/oauth/constants/oauth";
 import { refreshGoogleToken, refreshCodexToken, refreshClaudeOAuthToken, updateProviderCredentials } from "@/sse/services/tokenRefresh";
 import { resolveOllamaLocalHost } from "open-sse/config/providers.js";
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
+import antigravity from "open-sse/providers/registry/antigravity.js";
+import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
+import { normalizeCloudCodeProjectId } from "open-sse/services/usage/shared.js";
 import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
@@ -154,7 +157,7 @@ const resolveCodexDirectory = async (token) => {
 
 const parseOpenAIStyleModels = (data) => parseOfficialModelPayload(data);
 
-const parseGeminiCliModels = (data) => {
+const parseCloudCodeModels = (data) => {
   if (Array.isArray(data?.models)) {
     return parseOfficialModelPayload(data, "gemini");
   }
@@ -265,16 +268,22 @@ const PROVIDER_MODELS_CONFIG = {
     })
   },
   antigravity: {
-    url: "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:models",
+    url: antigravity.transport.usage.quotaApiUrl,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
+      "X-Client-Name": "antigravity",
+      "X-Client-Version": ANTIGRAVITY_IDE_VERSION,
+    },
     authHeader: "Authorization",
     authPrefix: "Bearer ",
-    body: {},
-    parseResponse: (data) => {
-      if (!Array.isArray(data?.models)) throw new Error("Upstream returned an invalid model list");
-      return parseOfficialModelPayload(data);
-    }
+    body: (connection) => {
+      const project = normalizeCloudCodeProjectId(connection.projectId)
+        || normalizeCloudCodeProjectId(connection.providerSpecificData?.projectId);
+      return project ? { project } : {};
+    },
+    parseResponse: parseCloudCodeModels,
   },
   github: {
     url: "https://api.githubcopilot.com/models",
@@ -569,7 +578,7 @@ const PROVIDER_MODELS_CONFIG = {
           body: JSON.stringify(body)
         });
       },
-      parseFn: parseGeminiCliModels,
+      parseFn: parseCloudCodeModels,
       errorLabel: "Failed to fetch Gemini CLI models"
     })
   },
@@ -702,7 +711,9 @@ export async function discoverConnectionModels(connection) {
       const headers = { ...config.headers };
       if (config.authHeader) headers[config.authHeader] = (config.authPrefix || "") + token;
       let options = { method: config.method || "GET", headers, cache: "no-store", signal: AbortSignal.timeout(15000) };
-      if (config.body && options.method === "POST") options.body = JSON.stringify(config.body);
+      if (config.body && options.method === "POST") {
+        options.body = JSON.stringify(typeof config.body === "function" ? config.body(connection) : config.body);
+      }
       let refreshAttempted = false;
       const allModels = [];
       const seenPages = new Set();

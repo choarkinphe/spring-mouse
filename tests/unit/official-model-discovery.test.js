@@ -43,6 +43,9 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  // Route imports install the proxy-aware global fetch. Restore the mock after
+  // module initialization so intercepted Google hosts cannot reach the network.
+  vi.stubGlobal("fetch", fetchMock);
   db.run("DELETE FROM providerConnections");
   db.run("DELETE FROM kv");
   fetchMock.mockReset().mockRejectedValue(new Error("Unexpected external request in discovery test"));
@@ -105,6 +108,21 @@ describe("official model directory GET contract", () => {
     expect(url).toBe("https://api.openai.com/v1/models");
     expect(new Headers(options.headers).get("Authorization")).toBe(`Bearer ${connection.apiKey}`);
     expect(JSON.stringify(body)).not.toContain(connection.apiKey);
+  });
+
+  it.each(["saved-project", null])("reads Antigravity's production account directory (project: %s)", async (projectId) => {
+    const connection = await createConnection("antigravity", { authType: "oauth", accessToken: "test-access", projectId });
+    fetchMock.mockImplementation(async (url) => url === "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+      ? jsonResponse({ models: { "new-model": { displayName: "New Model" }, hidden: { isInternal: true } } })
+      : jsonResponse({}, 404));
+    const response = await getModels(connection.id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ models: [{ id: "new-model", name: "New Model" }],
+      discovery: { status: "success", scope: "account", count: 1 } });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.method).toBe("POST");
+    expect(options.headers).toMatchObject({ Authorization: "Bearer test-access", "X-Client-Name": "antigravity" });
+    expect(JSON.parse(options.body)).toEqual(projectId ? { project: projectId } : {});
   });
 
   it("refuses account discovery without a token before making a request", async () => {

@@ -34,7 +34,16 @@ export default function RootLayout({ children }) {
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){document.documentElement.classList.add('fonts-loaded')})}else{document.documentElement.classList.add('fonts-loaded')}`,
+            // FontFaceSet.ready also resolves on failed downloads (or before a
+            // face is registered). Only reveal ligatures after this face loads.
+            __html: `document.addEventListener('DOMContentLoaded', function () {
+              if (!document.fonts || !document.fonts.load) return;
+              document.fonts.load('24px "Material Symbols Outlined"').then(function (faces) {
+                if (faces.some(function (face) { return face.status === 'loaded'; })) {
+                  document.documentElement.classList.add('material-symbols-loaded');
+                }
+              }, function () { /* Keep icon placeholders when the font is unavailable. */ });
+            }, { once: true });`,
           }}
         />
       </head>

@@ -3,9 +3,18 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Hide icon ligature text until font is ready */
-.material-symbols-outlined { visibility: hidden; }
-.fonts-loaded .material-symbols-outlined { visibility: visible; }
+/* Reserve one glyph before the font loads; visibility alone still lets
+   ligature text like "auto_awesome" widen grid and flex layouts. Explicit
+   sizing utilities can still override the default slot. */
+@layer base {
+  .material-symbols-outlined {
+    inline-size: 1em;
+    overflow: clip;
+  }
+}
+html:not(.material-symbols-loaded) .material-symbols-outlined {
+  visibility: hidden;
+}
 
 /* ============================================================
    Spring Mouse palette — Geek Console theme (ref: .code/oapi)

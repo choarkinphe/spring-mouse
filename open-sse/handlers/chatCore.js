@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { detectFormat, getTargetFormat, resolveTransport } from "../services/provider.js";
 import { translateRequest } from "../translator/index.js";
-import { applyThinking, extractThinking, stripThinkingSuffix, capThinking, capThinkingModel } from "../translator/concerns/thinkingUnified.js";
+import { applyThinking, extractThinking, stripThinkingSuffix, capThinking, capThinkingModel, stripThinkingFields } from "../translator/concerns/thinkingUnified.js";
 import { LEVEL_TO_BUDGET } from "../translator/concerns/thinking.js";
 import { FORMATS } from "../translator/formats.js";
 import { normalizeClaudePassthrough, anchorClaudeCache } from "../translator/formats/claude.js";
@@ -161,7 +161,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     requestId, trafficRequestId, connectionId, provider, model, sourceFormat, targetFormat, log, reqTag,
   });
   const stripList = getModelStrip(alias, model);
-  const resolvedUpstreamModel = getModelUpstreamId(alias, model);
+  const resolvedUpstreamModel = provider === "antigravity" && credentials?.antigravityVariant
+    ? credentials.antigravityVariant
+    : getModelUpstreamId(alias, model);
   const upstreamModel = maxEffort ? capThinkingModel(resolvedUpstreamModel, maxEffort) : resolvedUpstreamModel;
   if (credentials) credentials.maxThinkingEffort = maxEffort;
 
@@ -180,6 +182,12 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   }
 
   if (maxEffort) body = capThinking(body, maxEffort, resolvedUpstreamModel);
+  // The selected wire ID already encodes effort. Don't send a second,
+  // potentially contradictory thinking budget alongside that preset.
+  if (provider === "antigravity" && credentials?.antigravityVariant) {
+    body = structuredClone(body);
+    stripThinkingFields(body);
+  }
 
   const clientRequestedStreaming = body.stream === true || sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI;
   const providerRequiresStreaming = (useTransport?.forceStream ?? PROVIDERS[provider]?.forceStream) === true;

@@ -522,6 +522,7 @@ export async function buildModelsList(kindFilter, options = {}) {
 
       const customModelKindById = new Map();
       const customModelCapabilitiesById = new Map();
+      const customModelThinkingLevelsById = new Map();
       const customModelIds = customModels
         .filter((m) => {
           if (!m?.id) return false;
@@ -536,6 +537,7 @@ export async function buildModelsList(kindFilter, options = {}) {
           const modelId = String(m.id).trim();
           if (modelId) {
             customModelKindById.set(modelId, getModelKind(m) || LLM_KIND);
+            if (Array.isArray(m.thinkingLevels) && m.thinkingLevels.length) customModelThinkingLevelsById.set(modelId, m.thinkingLevels);
             if (m.capabilities && Object.keys(m.capabilities).length > 0) {
               customModelCapabilitiesById.set(modelId, m.capabilities);
             }
@@ -593,6 +595,8 @@ export async function buildModelsList(kindFilter, options = {}) {
           || capabilitiesFromServiceKind(customKind || liveKind)
           || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null);
         if (caps) model.capabilities = caps;
+        const thinkingLevels = customModelThinkingLevelsById.get(modelId);
+        if (thinkingLevels) model.thinking_levels = thinkingLevels;
         // Token limits under the snake_case names the OpenAI/OpenRouter
         // convention uses. `capabilities.contextWindow` is camelCase and nested,
         // so clients matching context_length find nothing, fall back to guessing

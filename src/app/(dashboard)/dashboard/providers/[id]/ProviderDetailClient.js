@@ -139,9 +139,9 @@ export default function ProviderDetailClient({ providerId: providerIdOverride, e
   const isAnthropicCompatible = isAnthropicCompatibleProvider(providerId);
   const isCompatible = isOpenAICompatible || isAnthropicCompatible;
   // Resolve suffix "(level)" for a model when a thinking level is picked and the model supports it.
-  const resolveThinkingSuffix = (modelId) => {
+  const resolveThinkingSuffix = (model) => {
     if (!thinkingMode || thinkingMode === "auto") return null;
-    const levels = getThinkingLevels(providerId, modelId);
+    const levels = model.thinkingLevels || (providerId === "antigravity" ? null : getThinkingLevels(providerId, model.id));
     return levels && levels.includes(thinkingMode) ? thinkingMode : null;
   };
   const providerStorageAlias = isCompatible ? providerId : providerAlias;
@@ -158,18 +158,18 @@ export default function ProviderDetailClient({ providerId: providerIdOverride, e
   const providerThinkingLevels = (() => {
     const set = new Set();
     const seen = new Set();
-    const addLevels = (modelId) => {
-      if (!modelId || seen.has(modelId)) return;
-      seen.add(modelId);
-      const lv = getThinkingLevels(providerId, modelId);
+    const addLevels = (model) => {
+      if (!model.id || seen.has(model.id)) return;
+      seen.add(model.id);
+      const lv = model.thinkingLevels || (providerId === "antigravity" ? null : getThinkingLevels(providerId, model.id));
       if (lv) lv.forEach((l) => { if (l !== "none") set.add(l); });
     };
-    for (const m of models) addLevels(m.id);
-    for (const m of kiloFreeModels) addLevels(m.id);
+    for (const m of models) addLevels(m);
+    for (const m of kiloFreeModels) addLevels(m);
     for (const entry of customModels) {
       if (entry.providerAlias !== providerStorageAlias) continue;
       if ((entry.kind || entry.type || "llm") !== "llm") continue;
-      addLevels(entry.id);
+      addLevels(entry);
     }
     return set.size ? ["auto", ...[...set]] : null;
   })();
@@ -1060,7 +1060,7 @@ export default function ProviderDetailClient({ providerId: providerIdOverride, e
               isFree={model.isFree}
               sourceLabel={describeModelSource(model.modelSource)}
               caps={rowCaps}
-              thinkingSuffix={resolveThinkingSuffix(model.id)}
+              thinkingSuffix={resolveThinkingSuffix(model)}
               accessTags={modelAccessTags[`${providerStorageAlias}/${model.id}`] || []}
               onEditAccessTags={() => openModelTagEditor(`${providerStorageAlias}/${model.id}`)}
               onEditCapabilities={() => openModelCapabilitiesEditor({
@@ -1119,7 +1119,7 @@ export default function ProviderDetailClient({ providerId: providerIdOverride, e
               isFree={model.isFree}
               onDisable={() => handleDisableModel(model.id)}
               caps={builtInCaps}
-              thinkingSuffix={resolveThinkingSuffix(model.id)}
+              thinkingSuffix={resolveThinkingSuffix(model)}
               accessTags={modelAccessTags[`${providerStorageAlias}/${model.id}`] || []}
               onEditAccessTags={() => openModelTagEditor(`${providerStorageAlias}/${model.id}`)}
               onEditCapabilities={() => openModelCapabilitiesEditor({

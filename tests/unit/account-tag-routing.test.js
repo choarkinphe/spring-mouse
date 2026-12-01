@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   getProviderConnections: vi.fn(),
   getProviderConnectionById: vi.fn(),
   getSettings: vi.fn(),
+  getModelSyncSnapshot: vi.fn(),
   getMouses: vi.fn(async () => []),
   getMouseExecutionDetails: vi.fn(async () => null),
   updateProviderConnection: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/lib/localDb", () => ({
   getMouses: mocks.getMouses,
   getMouseExecutionDetails: mocks.getMouseExecutionDetails,
 }));
+vi.mock("@/lib/db/repos/modelSyncRepo.js", () => ({ getModelSyncSnapshot: mocks.getModelSyncSnapshot }));
 vi.mock("@/lib/network/connectionProxy", () => ({ resolveConnectionProxyConfig: mocks.proxy }));
 vi.mock("@/lib/redis/connectionSlots.js", () => ({
   getRequestWeightLimit: () => 8, estimateRequestWeight: () => 1, reserveConnectionSlot: mocks.reserve, getConnectionConcurrencyLimit: () => 16, getLocalSlotStatus: () => ({ active: 0, redis: 0 }),
@@ -47,7 +49,24 @@ describe("provider account load balancing", () => {
     mocks.release.mockResolvedValue(undefined);
     mocks.getSettings.mockResolvedValue({ providerStrategies: {}, modelAccessTags: {} });
     mocks.getProviderConnectionById.mockResolvedValue(null);
+    mocks.getModelSyncSnapshot.mockResolvedValue(null);
     mocks.updateProviderConnection.mockResolvedValue({});
+  });
+
+  it("selects an Antigravity account with the requested effort and preserves legacy IDs", async () => {
+    const family = (level) => [{ id: "gemini-test", antigravityVariants: { default: `gemini-test-${level}`, levels: { [level]: `gemini-test-${level}` } } }];
+    mocks.getProviderConnections.mockResolvedValue([
+      connection("first", { provider: "antigravity" }), connection("second", { provider: "antigravity" }),
+    ]);
+    mocks.getModelSyncSnapshot.mockResolvedValue({ accountModels: { first: family("low"), second: family("high") } });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test", { body: { reasoning_effort: "high" } }))
+      .toMatchObject({ connectionId: "second", antigravityVariant: "gemini-test-high" });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test(medium)", {}))
+      .toMatchObject({ capabilityUnavailable: true });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test-high", {})).not.toHaveProperty("antigravityVariant");
+    mocks.getSettings.mockResolvedValue({ modelAccessTags: { "ag/gemini-test-high": ["private"] } });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test(high)", { accessTags: [] }))
+      .toMatchObject({ accessDenied: true });
   });
 
   it("ignores legacy account tags when using the default account order", async () => {

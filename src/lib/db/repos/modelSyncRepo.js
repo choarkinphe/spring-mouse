@@ -18,12 +18,15 @@ export async function getModelSyncSnapshot(providerId) {
   return row ? parseJson(row.value, null) : null;
 }
 
-export function buildModelSyncSnapshot({ providerId, providerAlias, connectionId, scope, models, syncedAt = new Date().toISOString() }) {
+export function buildModelSyncSnapshot({ providerId, providerAlias, connectionId, scope, models, accountModels, syncedAt = new Date().toISOString() }) {
   if (!providerId || !providerAlias || !connectionId || !["public", "account"].includes(scope) || !Array.isArray(models)) {
     throw new Error("Invalid model sync snapshot");
   }
   const modelIds = [...new Set(models.map((model) => typeof model === "string" ? model : model?.id).filter((id) => typeof id === "string" && id.trim()))];
-  return { providerId, providerAlias, status: "success", source: "official", scope, connectionId, syncedAt, count: modelIds.length, modelIds };
+  return {
+    providerId, providerAlias, status: "success", source: "official", scope, connectionId, syncedAt, count: modelIds.length, modelIds,
+    ...(accountModels ? { accountModels } : {}),
+  };
 }
 
 // May be called inside an existing database transaction (model sync uses this

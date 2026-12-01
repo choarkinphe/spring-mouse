@@ -62,6 +62,28 @@ export async function syncCustomModels(models, { replaceSyncedFor, syncSnapshot 
   const syncedSources = new Set(["official", "catalog", "models-dev", "static"]);
 
   db.transaction(() => {
+    if (syncSnapshot?.providerId === "antigravity" && syncSnapshot.scope === "account") {
+      // One account's sync must not erase models/variants offered by another.
+      const row = db.get(`SELECT value FROM kv WHERE scope = 'modelSyncSnapshots' AND key = ?`, [syncSnapshot.providerId]);
+      const previous = parseJson(row?.value, {});
+      const accounts = db.all(`SELECT id FROM providerConnections WHERE provider = ? AND isActive = 1`, [syncSnapshot.providerId]);
+      const accountModels = Object.fromEntries(accounts.filter(({ id }) => previous?.accountModels?.[id])
+        .map(({ id }) => [id, previous.accountModels[id]]));
+      accountModels[syncSnapshot.connectionId] = models;
+      const union = new Map();
+      for (const entries of Object.values(accountModels)) {
+        for (const model of entries) {
+          const key = customKey(model.providerAlias, model.id, model.type || "llm");
+          const prior = union.get(key);
+          if (!prior) union.set(key, model);
+          else if (model.thinkingLevels) union.set(key, {
+            ...prior, thinkingLevels: [...new Set([...(prior.thinkingLevels || []), ...model.thinkingLevels])],
+          });
+        }
+      }
+      models = [...union.values()];
+      syncSnapshot = { ...syncSnapshot, models, accountModels };
+    }
     if (replaceSyncedFor) {
       const incoming = new Set((models || []).map((model) => customKey(model.providerAlias, model.id, model.type || "llm")));
       for (const row of db.all(`SELECT key, value FROM kv WHERE scope = 'customModels'`)) {

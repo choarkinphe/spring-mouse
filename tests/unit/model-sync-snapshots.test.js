@@ -60,6 +60,7 @@ beforeAll(async () => {
     incrementHotCounter: vi.fn(async () => 1),
   }));
   fetchMock = vi.fn();
+  vi.doMock("open-sse/utils/proxyFetch.js", () => ({ proxyAwareFetch: (...args) => fetchMock(...args) }));
   vi.stubGlobal("fetch", fetchMock);
   repo = await import("@/lib/db/repos/aliasRepo.js");
   snapshots = await import("@/lib/db/repos/modelSyncRepo.js");
@@ -91,6 +92,21 @@ afterAll(() => {
 });
 
 describe("server-authoritative model synchronization", () => {
+  it("folds Antigravity variants and retains separate account mappings", async () => {
+    const first = await connections.createProviderConnection({ provider: "antigravity", authType: "oauth", accessToken: "fixture-first" });
+    const second = await connections.createProviderConnection({ provider: "antigravity", authType: "oauth", accessToken: "fixture-second" });
+    const models = (...levels) => Object.fromEntries(levels.map((level) => [`gemini-demo-${level}`, { displayName: `Gemini Demo (${level})` }]));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ models: models("low", "medium") }));
+    expect((await sync({ providerId: "antigravity", connectionId: first.id })).status).toBe(200);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ models: models("high", "xhigh") }));
+    expect((await sync({ providerId: "antigravity", connectionId: second.id })).status).toBe(200);
+    const snapshot = await snapshots.getModelSyncSnapshot("antigravity");
+    expect(snapshot.modelIds).toEqual(["gemini-demo"]);
+    expect(snapshot.accountModels[first.id][0].antigravityVariants.levels).toEqual({ low: "gemini-demo-low", medium: "gemini-demo-medium" });
+    expect(snapshot.accountModels[second.id][0].antigravityVariants.levels).toEqual({ high: "gemini-demo-high", xhigh: "gemini-demo-xhigh" });
+    const [row] = await repo.getCustomModels();
+    expect(row.thinkingLevels).toEqual(expect.arrayContaining(["low", "medium", "high", "xhigh"]));
+  });
   it("ignores forged supportedModels and stores only the fresh server-fetched IDs", async () => {
     stubDirectory({ data: [{ id: "fresh-official-model" }] });
     const response = await sync({

@@ -5,6 +5,7 @@ import { resolveOllamaLocalHost } from "open-sse/config/providers.js";
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
 import antigravity from "open-sse/providers/registry/antigravity.js";
 import { antigravityUserAgent } from "open-sse/providers/shared.js";
+import { groupAntigravityModels } from "open-sse/services/antigravityModels.js";
 import { normalizeCloudCodeProjectId } from "open-sse/services/usage/shared.js";
 import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
@@ -285,7 +286,24 @@ const PROVIDER_MODELS_CONFIG = {
         || normalizeCloudCodeProjectId(connection.providerSpecificData?.projectId);
       return project ? { project } : {};
     },
-    parseResponse: parseCloudCodeModels,
+    parseResponse: (data) => {
+      const models = parseCloudCodeModels(data);
+      const images = new Set(Array.isArray(data?.imageGenerationModelIds) ? data.imageGenerationModelIds : []);
+      const names = new Map(models.map(({ id, name }) => [id, name]));
+      const isTierAlias = ({ id, name }) => {
+        const canonical = id.replace(/-tiered(?=-[^-]+$)/, "");
+        return canonical !== id && names.get(canonical) === name;
+      };
+      // Names for old Gemini IDs sometimes describe their replacement. Don't
+      // present those IDs as interchangeable with the replacement.
+      return groupAntigravityModels(models.filter((model) => !isTierAlias(model) || images.has(model.id)).map((model) => {
+        if (images.has(model.id)) return { ...model, kind: "image" };
+        const info = data?.models?.[model.id];
+        const nativeEnum = `MODEL_GOOGLE_${model.id.replace(/[.-]/g, "_").toUpperCase()}`;
+        const nameId = model.name.toLowerCase().replace(/\s+/g, "-");
+        return info?.model === nativeEnum && nameId !== model.id ? { ...model, name: model.id } : model;
+      }));
+    },
   },
   github: {
     url: "https://api.githubcopilot.com/models",

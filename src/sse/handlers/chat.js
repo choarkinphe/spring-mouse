@@ -818,6 +818,7 @@ async function handleSingleModelChatInner(body, modelStr, clientRawRequest = nul
         accessTags, requesterId: apiKey || "local", reserveSlot: true, body, signal: clientSignal || request?.signal, requestId,
         requiredCapabilities: search ? new Set([...detectRequiredCapabilities(body), "tools"]) : detectRequiredCapabilities(body),
         deadlineMs: overloadDeadline,
+        maxEffort,
         waitForCapacity: !hasFallback,
         waitForSlot,
       });

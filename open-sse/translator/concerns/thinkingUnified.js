@@ -301,7 +301,7 @@ function ensureGeminiOutputFloor(body, floor, caps) {
 }
 
 // Strip every known thinking field from a body (used before re-applying / when unsupported).
-function stripAll(body) {
+export function stripThinkingFields(body) {
   delete body.thinking;
   delete body.reasoning_effort;
   delete body.reasoning;
@@ -454,14 +454,14 @@ export function applyThinking(targetFormat, model, body, provider = null, intent
 
   // Model cannot reason → strip any stray thinking fields.
   if (!caps.reasoning) {
-    stripAll(body);
+    stripThinkingFields(body);
     return body;
   }
   if (!cfg) return body;
 
   const fmt = resolveFormat(targetFormat, cleanModel, provider);
   const supportedLevels = getThinkingLevels(provider, cleanModel);
-  stripAll(body);
+  stripThinkingFields(body);
   applyFormat(fmt, body, cfg, caps, supportedLevels);
   return body;
 }

@@ -1,4 +1,8 @@
 import { recordRoutingDuration } from "@/lib/system/concurrency.js";
+import { getModelSyncSnapshot } from "@/lib/db/repos/modelSyncRepo.js";
+import { getAntigravityEffort, selectAntigravityVariant } from "open-sse/services/antigravityModels.js";
+import { stripThinkingSuffix } from "open-sse/translator/concerns/thinkingUnified.js";
+import { PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
 import { getApiKeyByValue, getProviderConnections, getProviderConnectionById, updateProviderConnection, updateProviderConnectionHealth, getSettings, getMouses, getMouseExecutionDetails } from "@/lib/localDb";
 import { validateApiKey } from "@/lib/db/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
@@ -174,6 +178,22 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       return null;
     }
 
+    const baseModel = providerId === "antigravity" ? stripThinkingSuffix(model) : model;
+    const snapshot = providerId === "antigravity" && baseModel
+      ? await getModelSyncSnapshot(providerId) : null;
+    const accountModels = snapshot?.accountModels;
+    const hasFamily = Object.values(accountModels || {}).some((entries) => entries.some((entry) => entry.id === baseModel && entry.antigravityVariants));
+    const effort = hasFamily ? getAntigravityEffort(model, options.body, settings.providerThinking?.[providerId]?.mode) : null;
+    const variantByAccount = new Map();
+    if (hasFamily) for (const { id } of connections) {
+      const family = accountModels?.[id]?.find((entry) => entry.id === baseModel);
+      const variant = selectAntigravityVariant(family?.antigravityVariants, effort, options.maxEffort);
+      // An account may offer the base ID natively, with no discrete variants.
+      if (variant || (family && !family.antigravityVariants && !effort && !options.maxEffort)) {
+        variantByAccount.set(id, variant || family.id);
+      }
+    }
+
     if (requestAccessTags !== null && model) {
       const requiredModelTags = getModelAccessTags(
         settings.modelAccessTags,
@@ -204,7 +224,21 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     const scheduleNow = new Date();
     const isOffSchedule = (connection) => !isScheduleActive(connection.schedule, scheduleNow, { onInvalid: true });
 
+    const variantAllowed = (c, tags = settings.modelAccessTags) => {
+      if (!hasFamily) return true;
+      const variant = variantByAccount.get(c.id);
+      if (!variant) return false;
+      if (requestAccessTags === null) return true;
+      const alias = PROVIDER_ID_TO_ALIAS[providerId];
+      const prefix = c.providerSpecificData?.prefix;
+      // Check both the logical model and the wire preset; a base ID must not
+      // bypass access tags that already protect a legacy variant ID.
+      return [baseModel, variant].every((id) => canAccessWithTags(requestAccessTags, getModelAccessTags(
+        tags, `${providerId}/${id}`, `${alias}/${id}`, prefix && `${prefix}/${id}`, id,
+      )));
+    };
     const isEligible = (c) => {
+      if (!variantAllowed(c)) return false;
       if (c.isActive === false || hasWorkBuddyRestriction(providerId, c)) return false;
       if (requiresWorkBuddyAuthorization(providerId, c)) return false;
       if (options.strictConnectionId && c.id !== options.strictConnectionId) return false;
@@ -249,6 +283,10 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     );
 
     if (availableConnections.length === 0) {
+      if (hasFamily && variantByAccount.size === 0) {
+        return { capabilityUnavailable: true, error: `${baseModel}：没有已同步账号支持请求的思考档位${effort ? ` ${effort}` : ""}` };
+      }
+      if (hasFamily && !connections.some((c) => variantAllowed(c))) return { accessDenied: true, resource: "model" };
       if (options.strictConnectionId) return { pinnedUnavailable: true, error: "指定账号当前不可用，不会回退到其他账号" };
       if (model && options.requiredCapabilities?.size && connections.every((c) => {
         const caps = getMeasuredCapabilitiesForConnection(providerId, model, c.id);
@@ -480,6 +518,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
           const fresh = await getProviderConnectionById(id);
           if (!fresh || !isEligible(fresh)) return false;
           if (await authorizeModelAccess(provider, model, requestAccessTags)) return false;
+          if (hasFamily && requestAccessTags !== null && !variantAllowed(fresh, (await getSettings()).modelAccessTags)) return false;
           const index = availableConnections.findIndex(c => c.id === id);
           if (index >= 0) availableConnections[index] = fresh;
           return index >= 0;
@@ -514,6 +553,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
         lastRefreshFailureCode: connection.lastRefreshFailureCode,
         accountRestriction: connection.accountRestriction,
         projectId: connection.projectId,
+        ...(hasFamily ? { antigravityVariant: variantByAccount.get(connection.id) } : {}),
         connectionName: connection.displayName || connection.name || connection.email || connection.id,
         copilotToken: connection.providerSpecificData?.copilotToken,
         mouseExecution,

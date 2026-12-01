@@ -100,6 +100,7 @@ export function getProviderCustomModelRows({
       name: model.name || model.id,
       ...(model.isFree === true ? { isFree: true } : {}),
       ...(model.rateMultiplier !== undefined ? { rateMultiplier: model.rateMultiplier } : {}),
+      ...(Array.isArray(model.thinkingLevels) ? { thinkingLevels: model.thinkingLevels } : {}),
       ...(model.originalRateMultiplier !== undefined ? { originalRateMultiplier: model.originalRateMultiplier } : {}),
       fullModel,
       source: "custom",

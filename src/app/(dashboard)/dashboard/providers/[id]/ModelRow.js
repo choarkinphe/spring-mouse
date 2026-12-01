@@ -15,7 +15,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
   const [menuOpen, setMenuOpen] = useState(false);
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
   const creditBilling = modelCreditBilling(fullModel.split("/")[0], model);
-  const displayName = creditBilling ? model.name || model.id : model.id;
+  const displayName = creditBilling || model.thinkingLevels?.length ? model.name || model.id : model.id;
   const borderColor = testStatus === "ok"
     ? "border-green-500/40"
     : testStatus === "error"

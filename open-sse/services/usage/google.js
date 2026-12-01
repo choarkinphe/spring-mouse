@@ -114,6 +114,51 @@ async function getGeminiSubscriptionInfo(accessToken, proxyOptions = null) {
 }
 
 /**
+ * Model ids upstream itself puts in front of this account, in its own order:
+ * the agent picker groups, then the tier slots, then the image generators.
+ * Aliases and tab/autocomplete models are in `models` but in none of these lists.
+ */
+function listedAntigravityModelIds(data) {
+  const ids = [];
+  for (const sort of Array.isArray(data?.agentModelSorts) ? data.agentModelSorts : []) {
+    for (const group of Array.isArray(sort?.groups) ? sort.groups : []) {
+      if (Array.isArray(group?.modelIds)) ids.push(...group.modelIds);
+    }
+  }
+  const tiers = data?.tieredModelIds;
+  if (tiers && typeof tiers === "object") {
+    for (const tierIds of Object.values(tiers)) {
+      if (Array.isArray(tierIds)) ids.push(...tierIds);
+    }
+  }
+  if (Array.isArray(data?.imageGenerationModelIds)) ids.push(...data.imageGenerationModelIds);
+  return [...new Set(ids.filter((id) => typeof id === "string" && id))];
+}
+
+// Tiered entries ("gemini-3.8-flash-tiered") come back without a displayName.
+function humanizeAntigravityModelId(modelKey) {
+  return modelKey
+    .replace(/-tiered$/, "")
+    .split("-")
+    .map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}
+
+function antigravityQuotaRow(quotaInfo) {
+  const remainingFraction = quotaInfo.remainingFraction || 0;
+  // Convert percentage to used/total for UI compatibility
+  const total = 1000; // Normalized base
+  const remaining = Math.round(total * remainingFraction);
+  return {
+    used: total - remaining,
+    total,
+    resetAt: parseResetTime(quotaInfo.resetTime),
+    remainingPercentage: remainingFraction * 100,
+    unlimited: false,
+  };
+}
+
+/**
  * Antigravity Usage - Fetch quota from Google Cloud Code API
  */
 export async function getAntigravityUsage(accessToken, providerSpecificData, proxyOptions = null) {
@@ -158,8 +203,23 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
     const quotas = {};
 
     // Parse model quotas (inspired by vscode-antigravity-cockpit)
-    if (data.models) {
-      // Filter only recommended/important models (must match PROVIDER_MODELS ag ids)
+    const listedModelIds = listedAntigravityModelIds(data);
+    if (data.models && listedModelIds.length > 0) {
+      // Upstream names the models this account is offered; follow that instead of
+      // a local allowlist, which hid every row for a model family released after
+      // the list was written (Claude 5.5, Gemini 3.8) and left only the leftovers.
+      listedModelIds.forEach((modelKey, order) => {
+        const info = data.models[modelKey];
+        if (!info?.quotaInfo || info.isInternal) return;
+        quotas[modelKey] = {
+          ...antigravityQuotaRow(info.quotaInfo),
+          displayName: info.displayName || humanizeAntigravityModelId(modelKey),
+          // Upstream's own picker order; the registry cannot rank ids it has never seen.
+          order,
+        };
+      });
+    } else if (data.models) {
+      // Older responses carry no picker lists: keep the known ids (PROVIDER_MODELS ag ids).
       const importantModels = [
         'gemini-3.7-flash-high',
         'gemini-3.7-flash-medium',
@@ -189,21 +249,9 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
           continue;
         }
 
-        const remainingFraction = info.quotaInfo.remainingFraction || 0;
-        const remainingPercentage = remainingFraction * 100;
-
-        // Convert percentage to used/total for UI compatibility
-        const total = 1000; // Normalized base
-        const remaining = Math.round(total * remainingFraction);
-        const used = total - remaining;
-
         // Use modelKey as key (matches PROVIDER_MODELS id)
         quotas[modelKey] = {
-          used,
-          total,
-          resetAt: parseResetTime(info.quotaInfo.resetTime),
-          remainingPercentage,
-          unlimited: false,
+          ...antigravityQuotaRow(info.quotaInfo),
           displayName: info.displayName || modelKey,
         };
       }

@@ -500,6 +500,7 @@ export function parseQuotaData(provider, data) {
               unit: quota.unit,
               resetAt: quota.resetAt || null,
               remainingPercentage: quota.remainingPercentage,
+              ...(Number.isFinite(quota.order) ? { order: quota.order } : {}),
             });
           });
         }
@@ -775,6 +776,9 @@ export function parseQuotaData(provider, data) {
     const orderMap = new Map(modelOrder.map((m, i) => [m.id, i]));
     
     normalizedQuotas.sort((a, b) => {
+      // An upstream-supplied order wins: the registry ranks unknown ids last, which
+      // would push an account's newest models below the ones it happens to know.
+      if (Number.isFinite(a.order) && Number.isFinite(b.order)) return a.order - b.order;
       // Use modelKey for antigravity, otherwise use name
       const keyA = a.modelKey || a.name;
       const keyB = b.modelKey || b.name;

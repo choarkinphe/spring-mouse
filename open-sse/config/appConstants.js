@@ -1,6 +1,6 @@
 import { platform, arch, hostname } from "os";
 import { PROVIDERS, PROVIDER_OAUTH } from "./providers.js";
-import { ANTIGRAVITY_IDE_USER_AGENT } from "../providers/shared.js";
+import { antigravityUserAgent } from "../providers/shared.js";
 import { createRequire } from "module";
 
 // === Gemini CLI === derive từ registry gemini-cli.transport
@@ -61,7 +61,7 @@ export function getPlatformEnum() {
 }
 
 export function getPlatformUserAgent() {
-  return ANTIGRAVITY_IDE_USER_AGENT;
+  return antigravityUserAgent();
 }
 
 export const CLIENT_METADATA = {
@@ -130,8 +130,9 @@ export const AG_DEFAULT_TOOLS = new Set([
 ]);
 
 // Antigravity chat/stream headers
+// A getter: the release in the User-Agent is refreshed while the server runs.
 export const ANTIGRAVITY_HEADERS = {
-  "User-Agent": ANTIGRAVITY_IDE_USER_AGENT
+  get "User-Agent"() { return antigravityUserAgent(); },
 };
 
 // Cloud Code Assist API endpoints differ by client ecosystem.
@@ -160,8 +161,16 @@ export const LOAD_CODE_ASSIST_HEADERS = {
 // Google's backend fingerprints those and silently refuses to provision a cloudaicompanionProject.
 export const ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS = {
   "Content-Type": "application/json",
-  "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
+  get "User-Agent"() { return antigravityUserAgent(); },
 };
+
+// What Antigravity's app sends about itself on loadCodeAssist / onboardUser:
+// the IDE type by name and nothing else.
+export const ANTIGRAVITY_CODE_ASSIST_METADATA = { ideType: "ANTIGRAVITY" };
+
+// Tiers that cannot be asked for by name: "legacy-tier" is our own placeholder for
+// "none named", and Google sets a new account up on the free tier.
+export const ANTIGRAVITY_ONBOARD_FALLBACK_TIER = "free-tier";
 
 export const LOAD_CODE_ASSIST_METADATA = {
   ideType: IDE_TYPE.ANTIGRAVITY,

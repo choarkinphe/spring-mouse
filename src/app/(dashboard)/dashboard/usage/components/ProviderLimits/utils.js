@@ -492,8 +492,14 @@ export function parseQuotaData(provider, data) {
       case "antigravity":
         if (data.quotas) {
           Object.entries(data.quotas).forEach(([modelKey, quota]) => {
+            // A pool row is one window of a model group's shared allowance.
+            const pool = typeof quota.pool === "string" ? quota.pool.replace(/\s+models$/i, "") : "";
+            const windowLabel = quota.windowSeconds ? getQuotaWindowLabel(modelKey, quota.windowSeconds) : quota.displayName;
             normalizedQuotas.push({
-              name: quota.displayName || modelKey,
+              name: pool ? `${pool} · ${windowLabel || modelKey}` : quota.displayName || modelKey,
+              ...(quota.poolDescription
+                ? { description: `包含：${String(quota.poolDescription).replace(/^Models within this group:\s*/i, "")}` }
+                : {}),
               modelKey: modelKey, // Keep modelKey for sorting
               used: quota.used || 0,
               total: quota.total || 0,

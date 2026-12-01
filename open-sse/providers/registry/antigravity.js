@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_OAUTH_CLIENT } from "../shared.js";
+import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_OAUTH_CLIENT } from "../shared.js";
 
 export default {
   id: "antigravity",
@@ -21,9 +21,9 @@ export default {
   transport: {
     baseUrls: [ANTIGRAVITY_IDE_BASE_URL],
     format: "antigravity",
-    headers: {
-      "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
-    },
+    // The User-Agent carries the app release, which changes while the server runs:
+    // it is built per request (antigravityUserAgent in shared.js), not stored here.
+    headers: {},
     retry: {
       "429": {
         attempts: 3,
@@ -36,8 +36,13 @@ export default {
       },
     },
     usage: {
-      // Discovery (quota/project) on PROD; daily host rejects these.
-      quotaApiUrl: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      // The model directory and the quota are read from the host chat is sent to:
+      // PROD lists a different catalog for the same account (GPT-OSS and Gemini 3.8
+      // there, Gemini 4 only on daily), so its list offered models chat could not serve.
+      quotaApiUrl: `${ANTIGRAVITY_IDE_BASE_URL}/v1internal:fetchAvailableModels`,
+      // Shared allowance pools (5-hour + weekly per model group), as the app's own quota panel reads them.
+      quotaSummaryApiUrl: `${ANTIGRAVITY_IDE_BASE_URL}/v1internal:retrieveUserQuotaSummary`,
+      // The account's project and tier are asked of PROD, as the app asks.
       loadProjectApiUrl: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
       tokenUrl: "https://oauth2.googleapis.com/token",
     },
@@ -78,7 +83,6 @@ export default {
     apiVersion: "v1internal",
     loadCodeAssistEndpoint: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
     onboardUserEndpoint: "https://cloudcode-pa.googleapis.com/v1internal:onboardUser",
-    loadCodeAssistUserAgent: ANTIGRAVITY_IDE_USER_AGENT,
     refreshLeadMs: 300000,
   },
   features: {

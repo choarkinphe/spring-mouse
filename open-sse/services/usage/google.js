@@ -3,15 +3,24 @@
  */
 
 import { CLIENT_METADATA } from "../../config/appConstants.js";
-import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION, ANTIGRAVITY_OAUTH_CLIENT } from "../../providers/shared.js";
+import { ANTIGRAVITY_OAUTH_CLIENT, antigravityUserAgent } from "../../providers/shared.js";
 import { U, parseResetTime, normalizeCloudCodeProjectId, fetchWithTimeout } from "./shared.js";
 
-// Antigravity API config (from Quotio) — urls from registry, oauth client + dynamic UA kept here
+// Antigravity API config — urls from registry, oauth client kept here
 const ANTIGRAVITY_CONFIG = {
   ...U("antigravity"),
   ...ANTIGRAVITY_OAUTH_CLIENT,
-  userAgent: ANTIGRAVITY_IDE_USER_AGENT,
 };
+
+// What the app sends on every Code Assist call: its own User-Agent and nothing else.
+const antigravityHeaders = (accessToken) => ({
+  "Authorization": `Bearer ${accessToken}`,
+  "User-Agent": antigravityUserAgent(),
+  "Content-Type": "application/json",
+});
+
+// The app names only its IDE type when it asks about the account.
+const ANTIGRAVITY_LOAD_BODY = { metadata: { ideType: "ANTIGRAVITY" } };
 
 /**
  * Gemini CLI Usage — fetch per-model quota via Cloud Code Assist API.
@@ -158,6 +167,68 @@ function antigravityQuotaRow(quotaInfo) {
   };
 }
 
+// The plan the account pays for ("Google AI Pro") when it has one; currentTier is
+// the product tier ("Antigravity") every served account is on.
+function antigravityPlan(subscriptionInfo) {
+  return subscriptionInfo?.paidTier?.name || subscriptionInfo?.currentTier?.name || "Unknown";
+}
+
+const ANTIGRAVITY_WINDOW_UNIT_SECONDS = { m: 60, h: 3600, d: 86400, w: 604800 };
+
+// Upstream names a bucket's window "5h" / "weekly".
+function antigravityWindowSeconds(window) {
+  if (window === "weekly") return 604800;
+  if (window === "daily") return 86400;
+  const match = /^(\d+)([mhdw])$/.exec(typeof window === "string" ? window : "");
+  return match ? Number(match[1]) * ANTIGRAVITY_WINDOW_UNIT_SECONDS[match[2]] : null;
+}
+
+/**
+ * Rows for the allowance pools of a retrieveUserQuotaSummary answer. The limits
+ * are per model group, not per model: every model in a group draws on the same
+ * 5-hour and weekly bucket, so the buckets are the rows.
+ */
+function antigravityPoolQuotas(summary) {
+  const quotas = {};
+  const groups = Array.isArray(summary?.groups) ? summary.groups : [];
+  groups.forEach((group, groupIndex) => {
+    const buckets = (Array.isArray(group?.buckets) ? group.buckets : [])
+      .filter((bucket) => bucket?.bucketId && !bucket.disabled)
+      .map((bucket) => ({ bucket, windowSeconds: antigravityWindowSeconds(bucket.window) }))
+      // Shortest window first: it is the one that runs out and comes back soonest.
+      .sort((a, b) => (a.windowSeconds ?? Infinity) - (b.windowSeconds ?? Infinity));
+    buckets.forEach(({ bucket, windowSeconds }, index) => {
+      quotas[bucket.bucketId] = {
+        ...antigravityQuotaRow(bucket),
+        displayName: bucket.displayName || bucket.bucketId,
+        pool: group.displayName || "",
+        // Which models share the pool; said once per pool, not on every window.
+        ...(index === 0 && group.description ? { poolDescription: group.description } : {}),
+        ...(windowSeconds ? { windowSeconds } : {}),
+        order: groupIndex * 100 + index,
+      };
+    });
+  });
+  return quotas;
+}
+
+// Never fails the usage read: an account the summary refuses (403 without a
+// licensed tier) or an unreachable endpoint falls back to the per-model listing.
+async function getAntigravityPoolQuotas(accessToken, projectId, proxyOptions) {
+  if (!ANTIGRAVITY_CONFIG.quotaSummaryApiUrl) return {};
+  try {
+    const response = await fetchWithTimeout(ANTIGRAVITY_CONFIG.quotaSummaryApiUrl, {
+      method: "POST",
+      headers: antigravityHeaders(accessToken),
+      body: JSON.stringify(projectId ? { project: projectId } : {}),
+    }, 10000, proxyOptions);
+    if (!response.ok) return {};
+    return antigravityPoolQuotas(await response.json());
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Antigravity Usage - Fetch quota from Google Cloud Code API
  */
@@ -165,17 +236,26 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
   try {
     // Fetch subscription info once — reuse for both projectId and plan
     const subscriptionInfo = await getAntigravitySubscriptionInfo(accessToken, proxyOptions);
-    const projectId = subscriptionInfo?.cloudaicompanionProject || null;
+    // The project the account is served under: Code Assist names it as an id or as
+    // {id, name}; the one kept with the sign-in stands in when it names none.
+    const projectId = normalizeCloudCodeProjectId(subscriptionInfo?.cloudaicompanionProject)
+      || normalizeCloudCodeProjectId(providerSpecificData?.projectId)
+      || null;
+
+    // The account's real limits are the shared pools; the per-model listing below
+    // repeats each pool's 5-hour figure on every model and has no weekly window.
+    const poolQuotas = await getAntigravityPoolQuotas(accessToken, projectId, proxyOptions);
+    if (Object.keys(poolQuotas).length > 0) {
+      return {
+        plan: antigravityPlan(subscriptionInfo),
+        quotas: poolQuotas,
+        subscriptionInfo,
+      };
+    }
 
     const response = await fetchWithTimeout(ANTIGRAVITY_CONFIG.quotaApiUrl, {
       method: "POST",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "User-Agent": ANTIGRAVITY_CONFIG.userAgent,
-        "Content-Type": "application/json",
-        "X-Client-Name": "antigravity",
-        "X-Client-Version": ANTIGRAVITY_IDE_VERSION,
-      },
+      headers: antigravityHeaders(accessToken),
       body: JSON.stringify({
         ...(projectId ? { project: projectId } : {})
       }),
@@ -208,12 +288,19 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
       // Upstream names the models this account is offered; follow that instead of
       // a local allowlist, which hid every row for a model family released after
       // the list was written (Claude 5.5, Gemini 3.8) and left only the leftovers.
+      const shownNames = new Set();
       listedModelIds.forEach((modelKey, order) => {
         const info = data.models[modelKey];
-        if (!info?.quotaInfo || info.isInternal) return;
+        // `disabled` is a model Google lists but will not serve this account.
+        if (!info?.quotaInfo || info.isInternal || info.disabled === true) return;
+        const displayName = info.displayName || humanizeAntigravityModelId(modelKey);
+        // A tier slot can name a picker model again under another id
+        // ("gemini-4-hydrogen-tiered-high" is "Gemini 4 Hydrogen (High)" too): one row a name.
+        if (shownNames.has(displayName)) return;
+        shownNames.add(displayName);
         quotas[modelKey] = {
           ...antigravityQuotaRow(info.quotaInfo),
-          displayName: info.displayName || humanizeAntigravityModelId(modelKey),
+          displayName,
           // Upstream's own picker order; the registry cannot rank ids it has never seen.
           order,
         };
@@ -258,7 +345,7 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
     }
 
     return {
-      plan: subscriptionInfo?.currentTier?.name || "Unknown",
+      plan: antigravityPlan(subscriptionInfo),
       quotas,
       subscriptionInfo,
     };
@@ -275,12 +362,8 @@ async function getAntigravitySubscriptionInfo(accessToken, proxyOptions = null) 
   try {
     const response = await fetchWithTimeout(ANTIGRAVITY_CONFIG.loadProjectApiUrl, {
       method: "POST",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "User-Agent": ANTIGRAVITY_CONFIG.userAgent,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ metadata: CLIENT_METADATA, mode: 1 }),
+      headers: antigravityHeaders(accessToken),
+      body: JSON.stringify(ANTIGRAVITY_LOAD_BODY),
     }, 10000, proxyOptions);
 
     if (!response.ok) return null;

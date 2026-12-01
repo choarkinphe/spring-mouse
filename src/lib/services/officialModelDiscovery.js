@@ -4,7 +4,7 @@ import { refreshGoogleToken, refreshCodexToken, refreshClaudeOAuthToken, updateP
 import { resolveOllamaLocalHost } from "open-sse/config/providers.js";
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
 import antigravity from "open-sse/providers/registry/antigravity.js";
-import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
+import { antigravityUserAgent } from "open-sse/providers/shared.js";
 import { normalizeCloudCodeProjectId } from "open-sse/services/usage/shared.js";
 import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
@@ -164,7 +164,10 @@ const parseCloudCodeModels = (data) => {
 
   if (data?.models && typeof data.models === "object") {
     return Object.entries(data.models)
-      .filter(([, info]) => !info?.isInternal)
+      // `disabled` is a model Google lists but will not serve this account
+      // ("claude-opus-5-5-disabled"); asking for it is a 404.
+      // chat_/tab_ are the app's own completion models, not ones to chat with.
+      .filter(([id, info]) => !info?.isInternal && info?.disabled !== true && !/^(chat|tab)_/.test(id))
       .map(([id, info]) => ({
         id,
         name: info?.displayName || info?.name || id,
@@ -270,11 +273,10 @@ const PROVIDER_MODELS_CONFIG = {
   antigravity: {
     url: antigravity.transport.usage.quotaApiUrl,
     method: "POST",
+    // A getter: the release in the User-Agent is refreshed while the server runs.
     headers: {
       "Content-Type": "application/json",
-      "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
-      "X-Client-Name": "antigravity",
-      "X-Client-Version": ANTIGRAVITY_IDE_VERSION,
+      get "User-Agent"() { return antigravityUserAgent(); },
     },
     authHeader: "Authorization",
     authPrefix: "Bearer ",

@@ -1,6 +1,8 @@
 import crypto from "crypto";
 import open from "open";
-import { ANTIGRAVITY_CONFIG, getOAuthClientMetadata } from "../constants/oauth.js";
+import { antigravityUserAgent } from "open-sse/providers/shared.js";
+import { ANTIGRAVITY_CODE_ASSIST_METADATA } from "open-sse/config/appConstants.js";
+import { ANTIGRAVITY_CONFIG } from "../constants/oauth.js";
 import { getServerCredentials } from "../config/index.js";
 import { startLocalServer } from "../utils/server.js";
 import { spinner as createSpinner } from "../utils/ui.js";
@@ -84,16 +86,16 @@ export class AntigravityService {
     return {
       "Authorization": `Bearer ${accessToken}`,
       "Content-Type": "application/json",
-      "User-Agent": this.config.loadCodeAssistUserAgent,
+      "User-Agent": antigravityUserAgent(),
     };
   }
 
   /**
    * Get metadata object for loadCodeAssist / onboardUser API calls.
-   * Uses numeric enum values matching Antigravity binary ClientMetadata.
+   * The IDE type by name, as the app sends it.
    */
   getMetadata() {
-    return getOAuthClientMetadata();
+    return ANTIGRAVITY_CODE_ASSIST_METADATA;
   }
 
   /**

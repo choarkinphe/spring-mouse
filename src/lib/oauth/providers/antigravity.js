@@ -1,4 +1,6 @@
-import { ANTIGRAVITY_CONFIG, getOAuthClientMetadata } from "../constants/oauth.js";
+import crypto from "crypto";
+import { getProjectIdForConnection } from "open-sse/services/projectId.js";
+import { ANTIGRAVITY_CONFIG } from "../constants/oauth.js";
 
 function validateClientConfig(config) {
   const missing = [
@@ -54,69 +56,22 @@ const antigravity = {
     return await response.json();
   },
   postExchange: async (tokens) => {
-    const loadHeaders = {
-      "Authorization": `Bearer ${tokens.access_token}`,
-      "Content-Type": "application/json",
-      "User-Agent": ANTIGRAVITY_CONFIG.loadCodeAssistUserAgent,
-      "x-request-source": "local",
-    };
-    const metadata = getOAuthClientMetadata();
-
-    // Fetch user info
+    // Whose account this is. No internal header: this goes to Google, not to us.
     const userInfoRes = await fetch(`${ANTIGRAVITY_CONFIG.userInfoUrl}?alt=json`, {
-      headers: {
-        Authorization: `Bearer ${tokens.access_token}`,
-        "x-request-source": "local",
-      },
+      headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     const userInfo = userInfoRes.ok ? await userInfoRes.json() : {};
 
-    // Load Code Assist to get project ID and tier
+    // The project the account is served under, set up when it has none: the same
+    // lookup a request makes, so an account is ready when the sign-in ends. It used
+    // to be set up only when it already had a project, which is the account that
+    // needs no setting up; one without was saved with no project and never got one.
+    // Never fails the sign-in: a request resolves the project again when it is missing.
     let projectId = "";
-    let tierId = "legacy-tier";
     try {
-      const loadRes = await fetch(ANTIGRAVITY_CONFIG.loadCodeAssistEndpoint, {
-        method: "POST",
-        headers: loadHeaders,
-        body: JSON.stringify({ metadata }),
-      });
-      if (loadRes.ok) {
-        const data = await loadRes.json();
-        projectId = data.cloudaicompanionProject?.id || data.cloudaicompanionProject || "";
-        if (Array.isArray(data.allowedTiers)) {
-          for (const tier of data.allowedTiers) {
-            if (tier.isDefault && tier.id) {
-              tierId = tier.id.trim();
-              break;
-            }
-          }
-        }
-      }
+      projectId = await getProjectIdForConnection(`oauth:${crypto.randomUUID()}`, tokens.access_token, "antigravity") || "";
     } catch (e) {
-      console.log("Failed to load code assist:", e);
-    }
-
-    // Fire-and-forget onboarding — does not block DB save
-    if (projectId) {
-      const doOnboard = async () => {
-        for (let i = 0; i < 10; i++) {
-          try {
-            const onboardRes = await fetch(ANTIGRAVITY_CONFIG.onboardUserEndpoint, {
-              method: "POST",
-              headers: loadHeaders,
-              body: JSON.stringify({ tierId, metadata }),
-            });
-            if (onboardRes.ok) {
-              const result = await onboardRes.json();
-              if (result.done === true) break;
-            }
-          } catch (e) {
-            break;
-          }
-          await new Promise(resolve => setTimeout(resolve, 5000));
-        }
-      };
-      doOnboard().catch(() => {});
+      console.log("Antigravity project lookup failed:", e?.message);
     }
 
     return { userInfo, projectId };

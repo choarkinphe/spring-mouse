@@ -82,12 +82,36 @@ export const KIMI_CODING_BASE_URL = "https://api.kimi.com/coding/v1/messages";
 export const OPENAI_COMPAT_BASE = "https://api.openai.com/v1";
 export const ANTHROPIC_COMPAT_BASE = "https://api.anthropic.com/v1";
 
-// Official Antigravity IDE Desktop 2.1.1 fingerprint captured from macOS arm64.
-// Keep this static even when spring-mouse runs on Linux: the provider profile is
-// intentionally matching the IDE client, not the server host.
-export const ANTIGRAVITY_IDE_VERSION = "2.1.1";
+// Antigravity identifies itself to Code Assist as its hub client at the release it
+// runs, and Google lists and serves models by that release: 2.1.1 (pinned here since
+// 2026-08) was listed no Gemini 4, and one account's catalog differed by client and
+// host. The release is read from Antigravity's own update manifest and re-read every
+// few hours (services/antigravityVersion.js); this is only what is said until the
+// first read lands, and when the manifest cannot be reached.
+// Kept as darwin/arm64 on every server: the profile matches the app, not the host.
+export const ANTIGRAVITY_DEFAULT_VERSION = "2.36.0";
+export const ANTIGRAVITY_VERSION_MANIFEST_URL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml";
+// Chat, the model directory and the quota are asked of one host, so the models
+// offered are the ones the chat host serves. Only loadCodeAssist stays on PROD.
 export const ANTIGRAVITY_IDE_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
-export const ANTIGRAVITY_IDE_USER_AGENT = `antigravity/ide/${ANTIGRAVITY_IDE_VERSION} darwin/arm64`;
+
+let antigravityVersion = ANTIGRAVITY_DEFAULT_VERSION;
+
+export function getAntigravityVersion() {
+  return antigravityVersion;
+}
+
+/** Takes a release read from the manifest; anything that is not a dotted version is refused. */
+export function setAntigravityVersion(version) {
+  const value = typeof version === "string" ? version.trim() : "";
+  if (!/^\d+(\.\d+){1,3}$/.test(value)) return false;
+  antigravityVersion = value;
+  return true;
+}
+
+export function antigravityUserAgent() {
+  return `antigravity/hub/${antigravityVersion} darwin/arm64`;
+}
 
 // Authorization, token exchange, and refresh must use the same deployed client.
 export const ANTIGRAVITY_OAUTH_CLIENT = {

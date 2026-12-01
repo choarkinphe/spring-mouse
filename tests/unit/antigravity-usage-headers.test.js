@@ -16,15 +16,33 @@ vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
 describe("Antigravity usage headers", () => {
   beforeEach(() => proxyAwareFetch.mockClear());
 
-  it("uses the official IDE user agent and omits router-only source headers", async () => {
+  it("sends the app's own user agent and none of the extra client headers", async () => {
+    const { getAntigravityUsage } = await import("../../open-sse/services/usage/google.js");
+    const { antigravityUserAgent } = await import("../../open-sse/providers/shared.js");
+
+    await getAntigravityUsage("access-token", {});
+
+    // loadCodeAssist, the pool summary (empty here), then the per-model listing.
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(3);
+    for (const [, options] of proxyAwareFetch.mock.calls) {
+      expect(options.headers["User-Agent"]).toBe(antigravityUserAgent());
+      // The app sends neither; they marked our requests as coming from elsewhere.
+      expect(options.headers).not.toHaveProperty("X-Client-Name");
+      expect(options.headers).not.toHaveProperty("X-Client-Version");
+      expect(options.headers).not.toHaveProperty("x-request-source");
+    }
+  });
+
+  it("asks about the account the way the app does, and reads the rest on the chat host", async () => {
     const { getAntigravityUsage } = await import("../../open-sse/services/usage/google.js");
 
     await getAntigravityUsage("access-token", {});
 
-    expect(proxyAwareFetch).toHaveBeenCalledTimes(2);
-    for (const [, options] of proxyAwareFetch.mock.calls) {
-      expect(options.headers["User-Agent"]).toBe("antigravity/ide/2.1.1 darwin/arm64");
-      expect(options.headers).not.toHaveProperty("x-request-source");
-    }
+    const [load, summary, models] = proxyAwareFetch.mock.calls;
+    expect(load[0]).toBe("https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist");
+    expect(JSON.parse(load[1].body)).toEqual({ metadata: { ideType: "ANTIGRAVITY" } });
+    expect(summary[0]).toBe("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary");
+    expect(models[0]).toBe("https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels");
+    expect(JSON.parse(summary[1].body)).toEqual({ project: "project-1" });
   });
 });

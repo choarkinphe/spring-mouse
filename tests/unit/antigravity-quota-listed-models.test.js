@@ -14,10 +14,14 @@ const directory = {
     flash: ["gemini-3.8-flash-tiered"],
     pro: ["gemini-3.8-flash-tiered"],
   },
-  imageGenerationModelIds: ["gemini-3.1-flash-image"],
+  // The last two must not become rows: a second id for a name already shown, and a
+  // model listed but not served to the account.
+  imageGenerationModelIds: ["gemini-3.1-flash-image", "image-alias", "image-disabled"],
   tabModelIds: ["chat_20706"],
   models: {
     chat_20706: { isInternal: true, quotaInfo: { remainingFraction: 1 } },
+    "image-alias": { displayName: "Gemini 3.1 Flash Image", quotaInfo: quota(1) },
+    "image-disabled": { displayName: "Gemini 4 Neon", disabled: true, quotaInfo: quota(1) },
     tab_flash_lite_preview: { quotaInfo: { remainingFraction: 1 } },
     "gemini-2.5-flash": { displayName: "Gemini 3.5 Flash Lite", quotaInfo: quota(1) },
     "gemini-3.1-flash-image": { displayName: "Gemini 3.1 Flash Image", quotaInfo: quota(1) },

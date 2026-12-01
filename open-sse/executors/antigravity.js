@@ -129,12 +129,16 @@ export class AntigravityExecutor extends BaseExecutor {
     return {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${credentials.accessToken}`,
-      "User-Agent": this.config.headers?.["User-Agent"] || ANTIGRAVITY_HEADERS["User-Agent"],
+      "User-Agent": ANTIGRAVITY_HEADERS["User-Agent"],
     };
   }
 
   transformRequest(model, body, stream, credentials) {
-    const projectId = credentials?.projectId || this.generateProjectId();
+    // The account's real project, resolved before the request (chat.js) or kept with
+    // the sign-in. None is made up: a random id names no project of the account's,
+    // so the request was refused anyway, and with an id Google has never issued.
+    const projectId = credentials?.projectId;
+    if (!projectId) throw new Error("Antigravity 账号尚未开通（Google 没有为它分配项目）。请用该账号登录一次 Antigravity 应用后重试。");
 
     // OpenAI clients may include stream_options even for non-streaming calls.
     // Google generateContent rejects that combination before processing the request.
@@ -318,12 +322,6 @@ export class AntigravityExecutor extends BaseExecutor {
       log?.error?.("TOKEN", `Antigravity refresh error: ${error.message}`);
       return null;
     }
-  }
-
-  generateProjectId() {
-    const adj = ["useful", "bright", "swift", "calm", "bold"][Math.floor(Math.random() * 5)];
-    const noun = ["fuze", "wave", "spark", "flow", "core"][Math.floor(Math.random() * 5)];
-    return `${adj}-${noun}-${crypto.randomUUID().slice(0, 5)}`;
   }
 
   generateSessionId() {

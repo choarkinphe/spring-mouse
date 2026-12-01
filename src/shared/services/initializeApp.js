@@ -122,6 +122,12 @@ async function runHeavyStartup() {
     .then(({ startBackgroundTokenRefresh }) => startBackgroundTokenRefresh())
     .catch((e) => console.log("[BackgroundTokenRefresh] scheduler start failed:", e.message));
 
+  // The Antigravity release our requests name. Google lists models by it, so it
+  // is kept current from the app's update manifest; requests never wait on it.
+  import("open-sse/services/antigravityVersion.js")
+    .then(({ startAntigravityVersionRefresh }) => startAntigravityVersionRefresh())
+    .catch((e) => console.log("[AntigravityVersion] refresh start failed:", e.message));
+
   // Per-account opt-in; daily markers survive restarts and token refreshes.
   import("@/shared/services/codebuddyAutoCheckin.js")
     .then(({ startCodeBuddyAutoCheckin }) => startCodeBuddyAutoCheckin())

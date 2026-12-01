@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { AntigravityExecutor } from "../../open-sse/executors/antigravity.js";
 import antigravity from "../../open-sse/providers/registry/antigravity.js";
+import { antigravityUserAgent } from "../../open-sse/providers/shared.js";
 
 const MAX = 10000;
 function res(status, headers = {}, body = null) {
@@ -67,15 +68,25 @@ describe("antigravity computeRetryDelay hook (D3)", () => {
     expect(out.request.tools[0].functionDeclarations.map(fn => fn.name)).toEqual(["read_file"]);
   });
 
-  it("registry uses the daily IDE cloudcode host and user agent", () => {
+  it("sends chat to the daily cloudcode host and stores no fixed user agent", () => {
     expect(antigravity.transport.baseUrls).toEqual(["https://daily-cloudcode-pa.googleapis.com"]);
-    expect(antigravity.transport.headers["User-Agent"]).toBe("antigravity/ide/2.1.1 darwin/arm64");
+    // The release in the User-Agent changes while the server runs, so it is built per request.
+    expect(antigravity.transport.headers).not.toHaveProperty("User-Agent");
+  });
+
+  it("lists models and reads quota on the host chat is sent to", () => {
+    const [chatHost] = antigravity.transport.baseUrls;
+    expect(antigravity.transport.usage.quotaApiUrl).toBe(`${chatHost}/v1internal:fetchAvailableModels`);
+    expect(antigravity.transport.usage.quotaSummaryApiUrl).toBe(`${chatHost}/v1internal:retrieveUserQuotaSummary`);
+    // The account's project and tier are asked of PROD, as the app asks.
+    expect(antigravity.transport.usage.loadProjectApiUrl).toBe("https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist");
   });
 
   it("buildHeaders matches official IDE stream headers", () => {
     ag._lastSessionId = "sess-123";
     const h = ag.buildHeaders({ accessToken: "tok" }, true);
-    expect(h["User-Agent"]).toBe("antigravity/ide/2.1.1 darwin/arm64");
+    expect(h["User-Agent"]).toBe(antigravityUserAgent());
+    expect(h["User-Agent"]).toMatch(/^antigravity\/hub\/\d+(\.\d+)+ darwin\/arm64$/);
     expect(h["Content-Type"]).toBe("application/json");
     expect(h["Authorization"]).toBe("Bearer tok");
     expect(h).not.toHaveProperty("X-Machine-Session-Id");

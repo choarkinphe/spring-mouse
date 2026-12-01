@@ -110,18 +110,29 @@ describe("official model directory GET contract", () => {
     expect(JSON.stringify(body)).not.toContain(connection.apiKey);
   });
 
-  it.each(["saved-project", null])("reads Antigravity's production account directory (project: %s)", async (projectId) => {
+  it.each(["saved-project", null])("reads Antigravity's directory from the host chat is sent to (project: %s)", async (projectId) => {
     const connection = await createConnection("antigravity", { authType: "oauth", accessToken: "test-access", projectId });
-    fetchMock.mockImplementation(async (url) => url === "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
-      ? jsonResponse({ models: { "new-model": { displayName: "New Model" }, hidden: { isInternal: true } } })
+    fetchMock.mockImplementation(async (url) => url === "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+      ? jsonResponse({ models: {
+        "new-model": { displayName: "New Model" },
+        hidden: { isInternal: true },
+        // The app's own tab-completion model: listed, never one to chat with.
+        tab_flash_lite_preview: { displayName: "Tab" },
+        // Listed, but Google will not serve it to this account: asking for it is a 404.
+        "claude-opus-5-5-disabled": { displayName: "Claude Opus 5.5", disabled: true },
+      } })
       : jsonResponse({}, 404));
     const response = await getModels(connection.id);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ models: [{ id: "new-model", name: "New Model" }],
+    const body = await response.json();
+    expect(body).toMatchObject({ models: [{ id: "new-model", name: "New Model" }],
       discovery: { status: "success", scope: "account", count: 1 } });
+    expect(body.models.map((model) => model.id)).toEqual(["new-model"]);
     const [, options] = fetchMock.mock.calls[0];
     expect(options.method).toBe("POST");
-    expect(options.headers).toMatchObject({ Authorization: "Bearer test-access", "X-Client-Name": "antigravity" });
+    expect(options.headers.Authorization).toBe("Bearer test-access");
+    expect(options.headers["User-Agent"]).toMatch(/^antigravity\/hub\/\d+(\.\d+)+ darwin\/arm64$/);
+    expect(options.headers).not.toHaveProperty("X-Client-Name");
     expect(JSON.parse(options.body)).toEqual(projectId ? { project: projectId } : {});
   });
 

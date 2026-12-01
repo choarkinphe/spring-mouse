@@ -7,7 +7,16 @@
  * This significantly reduces the risk of being flagged by Google's anti-abuse systems.
  */
 
-import { CLOUD_CODE_API, LOAD_CODE_ASSIST_HEADERS, ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS, LOAD_CODE_ASSIST_METADATA } from "../config/appConstants.js";
+import {
+  CLOUD_CODE_API,
+  LOAD_CODE_ASSIST_HEADERS,
+  ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS,
+  LOAD_CODE_ASSIST_METADATA,
+  ANTIGRAVITY_CODE_ASSIST_METADATA,
+  ANTIGRAVITY_ONBOARD_FALLBACK_TIER,
+} from "../config/appConstants.js";
+
+const metadataFor = (provider) => provider === "antigravity" ? ANTIGRAVITY_CODE_ASSIST_METADATA : LOAD_CODE_ASSIST_METADATA;
 
 // ─── Cache ────────────────────────────────────────────────────────────────────
 // connectionId -> { projectId: string, fetchedAt: number }
@@ -161,7 +170,7 @@ async function fetchProjectId(accessToken, signal, provider) {
     const response = await fetch(endpoints.loadCodeAssist, {
         method: "POST",
         headers: { ...headers, "Authorization": `Bearer ${accessToken}` },
-        body: JSON.stringify({ metadata: LOAD_CODE_ASSIST_METADATA }),
+        body: JSON.stringify({ metadata: metadataFor(provider) }),
         signal
     });
 
@@ -187,6 +196,9 @@ async function fetchProjectId(accessToken, signal, provider) {
         }
     }
 
+    // Antigravity takes no "legacy-tier": an account with no tier named is set up on the free one.
+    if (provider === "antigravity" && (!tierID || tierID === "legacy-tier")) tierID = ANTIGRAVITY_ONBOARD_FALLBACK_TIER;
+
     return onboardUser(accessToken, tierID, signal, endpoints, provider);
 }
 
@@ -201,7 +213,7 @@ async function fetchProjectId(accessToken, signal, provider) {
 async function onboardUser(accessToken, tierID, externalSignal, endpoints, provider) {
     console.log(`[ProjectId] Onboarding user with tier: ${tierID}`);
 
-    const reqBody = { tierId: tierID, metadata: LOAD_CODE_ASSIST_METADATA };
+    const reqBody = { tierId: tierID, metadata: metadataFor(provider) };
     const headers = provider === "antigravity" ? ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS : LOAD_CODE_ASSIST_HEADERS;
     const MAX_ATTEMPTS = 5;
 

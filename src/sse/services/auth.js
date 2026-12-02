@@ -2,7 +2,7 @@ import { recordRoutingDuration } from "@/lib/system/concurrency.js";
 import { getModelSyncSnapshot } from "@/lib/db/repos/modelSyncRepo.js";
 import { getAntigravityEffort, selectAntigravityVariant } from "open-sse/services/antigravityModels.js";
 import { stripThinkingSuffix } from "open-sse/translator/concerns/thinkingUnified.js";
-import { PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
+import { PROVIDER_ID_TO_ALIAS } from "open-sse/config/providerModels.js";
 import { getApiKeyByValue, getProviderConnections, getProviderConnectionById, updateProviderConnection, updateProviderConnectionHealth, getSettings, getMouses, getMouseExecutionDetails } from "@/lib/localDb";
 import { validateApiKey } from "@/lib/db/index.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";

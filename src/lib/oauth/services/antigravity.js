@@ -1,4 +1,5 @@
-import crypto from "crypto";
+import antigravityProvider from "../providers/antigravity.js";
+import { generatePKCE } from "../utils/pkce.js";
 import open from "open";
 import { antigravityUserAgent } from "open-sse/providers/shared.js";
 import { ANTIGRAVITY_CODE_ASSIST_METADATA } from "open-sse/config/appConstants.js";
@@ -19,45 +20,15 @@ export class AntigravityService {
   /**
    * Build Antigravity authorization URL
    */
-  buildAuthUrl(redirectUri, state) {
-    const params = new URLSearchParams({
-      client_id: this.config.clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: this.config.scopes.join(" "),
-      state: state,
-      access_type: "offline",
-      prompt: "consent",
-    });
-
-    return `${this.config.authorizeUrl}?${params.toString()}`;
+  buildAuthUrl(redirectUri, state, codeChallenge) {
+    return antigravityProvider.buildAuthUrl(this.config, redirectUri, state, codeChallenge);
   }
 
   /**
    * Exchange authorization code for tokens
    */
-  async exchangeCode(code, redirectUri) {
-    const response = await fetch(this.config.tokenUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret,
-        code: code,
-        redirect_uri: redirectUri,
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Token exchange failed: ${error}`);
-    }
-
-    return await response.json();
+  async exchangeCode(code, redirectUri, codeVerifier) {
+    return antigravityProvider.exchangeToken(this.config, code, redirectUri, codeVerifier);
   }
 
   /**
@@ -241,11 +212,8 @@ export class AntigravityService {
       const redirectUri = `http://localhost:${port}/callback`;
       spinner.succeed(`Local server started on port ${port}`);
 
-      // Generate state
-      const state = crypto.randomBytes(32).toString("base64url");
-
-      // Build authorization URL
-      const authUrl = this.buildAuthUrl(redirectUri, state);
+      const { state, codeVerifier, codeChallenge } = generatePKCE();
+      const authUrl = this.buildAuthUrl(redirectUri, state, codeChallenge);
 
       console.log("\nOpening browser for Antigravity authentication...");
       console.log(`If browser doesn't open, visit:\n${authUrl}\n`);
@@ -283,7 +251,8 @@ export class AntigravityService {
       spinner.start("Exchanging code for tokens...");
 
       // Exchange code for tokens
-      const tokens = await this.exchangeCode(callbackParams.code, redirectUri);
+      if (callbackParams.state !== state) throw new Error("OAuth state mismatch");
+      const tokens = await this.exchangeCode(callbackParams.code, redirectUri, codeVerifier);
 
       spinner.text = "Fetching user info...";
 

@@ -286,7 +286,9 @@ function wrapInCloudCodeEnvelope(model, geminiCLI, credentials = null, isAntigra
     envelope.request.safetySettings = geminiCLI.safetySettings;
   }
 
-  if (geminiCLI.tools?.length > 0) {
+  if (geminiCLI.tools?.length > 0 && geminiCLI.toolConfig) {
+    envelope.request.toolConfig = geminiCLI.toolConfig;
+  } else if (geminiCLI.tools?.length > 0 && !isAntigravity) {
     envelope.request.toolConfig = {
       functionCallingConfig: { mode: "VALIDATED" }
     };

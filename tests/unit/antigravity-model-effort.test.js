@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupAntigravityModels, getAntigravityEffort, selectAntigravityVariant } from "../../open-sse/services/antigravityModels.js";
+import { antigravityThinkingConfig, groupAntigravityModels, getAntigravityEffort, selectAntigravityVariant } from "../../open-sse/services/antigravityModels.js";
 
 const row = (id, name = id, kind) => ({ id, name, ...(kind ? { kind } : {}) });
 
@@ -42,4 +42,12 @@ describe("Antigravity model families", () => {
     expect(selectAntigravityVariant(preset, null, "medium")).toBe("flash-low");
     expect(selectAntigravityVariant(preset, null)).toBe("flash-high");
   });
+});
+
+it.each([
+  ["gemini-4-neon-low", "low", "low"], ["gemini-4-hydrogen-xhigh", "xhigh", "xhigh"],
+  ["gemini-3.1-pro-medium", "medium", "high"], ["gemini-4-neon-medium", "medium", "medium"],
+])("uses the selected preset for %s", (id, at, expected) => {
+  expect(antigravityThinkingConfig(id, at)).toEqual({ includeThoughts: true, thinkingLevel: expected });
+  expect(antigravityThinkingConfig(id, null)).toBeNull();
 });

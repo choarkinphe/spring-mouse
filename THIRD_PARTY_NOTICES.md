@@ -1,5 +1,9 @@
 # Third-party notices
 
+## Antigravity protocol adapter
+
+The Google browser PKCE flow, model preset selection, and Gemini generation and tool configuration are informed by the [Magpie Antigravity plugin at e4dce39](https://github.com/magpie-community/plugins/tree/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/antigravity). Copyright (c) 2026 magpie-community contributors. The Magpie MIT license text is included below.
+
 ## Devin direct model protocol
 
 The Devin browser PKCE authentication and Connect-RPC / Protobuf model adapter

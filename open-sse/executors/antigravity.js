@@ -247,7 +247,13 @@ export class AntigravityExecutor extends BaseExecutor {
     }
 
     // Strip tools/toolConfig (handled separately) and blacklisted fields that Google rejects
-    const { tools: _originalTools, toolConfig: _originalToolConfig, ...requestWithoutTools } = body.request || {};
+    const { tools: _originalTools, toolConfig, ...requestWithoutTools } = body.request || {};
+    // Magpie only normalizes the default tool mode for Claude. Gemini accepts
+    // its native default; preserve an explicit client configuration unchanged.
+    const useValidated = (body.model || model).startsWith("claude") && (toolConfig?.functionCallingConfig?.mode ?? "AUTO") === "AUTO";
+    const resolvedToolConfig = useValidated
+      ? { ...toolConfig, functionCallingConfig: { ...toolConfig?.functionCallingConfig, mode: "VALIDATED" } }
+      : toolConfig;
     stripBlacklisted(requestWithoutTools);
     
     // Rewrite competitive system prompts (e.g. Zed IDE's Claude prompt) to prevent Antigravity from 
@@ -262,7 +268,9 @@ export class AntigravityExecutor extends BaseExecutor {
     }
 
     const generationConfig = { ...(requestWithoutTools.generationConfig || {}) };
-    if (generationConfig.maxOutputTokens > MAX_ANTIGRAVITY_OUTPUT_TOKENS) {
+    const geminiText = (body.model || model).startsWith("gemini-");
+    if (geminiText) delete generationConfig.maxOutputTokens;
+    else if (generationConfig.maxOutputTokens > MAX_ANTIGRAVITY_OUTPUT_TOKENS) {
       generationConfig.maxOutputTokens = MAX_ANTIGRAVITY_OUTPUT_TOKENS;
     }
 
@@ -273,8 +281,10 @@ export class AntigravityExecutor extends BaseExecutor {
       ...(tools && { tools }),
       sessionId: body.request?.sessionId || resolveSessionId({ headers: credentials?.rawHeaders, body, connectionId: credentials?.email || credentials?.connectionId, scope: "antigravity" }),
       safetySettings: undefined,
-      ...(tools?.length > 0 && { toolConfig: { functionCallingConfig: { mode: "VALIDATED" } } })
+      ...(tools?.length > 0 && resolvedToolConfig && { toolConfig: resolvedToolConfig })
     };
+
+    if (geminiText && !Object.keys(generationConfig).length) delete transformedRequest.generationConfig;
 
     // Strip blacklisted thinking fields from top-level body (set by thinkingUnified.js at root, not body.request)
     stripBlacklisted(body);

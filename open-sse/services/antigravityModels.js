@@ -68,7 +68,17 @@ export function getAntigravityEffort(model, body, providerMode) {
   return intent.mode === "budget" ? budgetToLevel(intent.budget) || "none" : normalizeLevel(intent.level);
 }
 
-// Return null on an unsupported explicit effort; never guess a new wire ID.
+// Rank the levels advertised across accounts before choosing one, so an account
+// with only a lower preset cannot preempt an exact match on another account.
+export function nearestAntigravityEffort(effort, offered, maxEffort) {
+  const target = LEVELS.indexOf(effort);
+  if (target < 0 || effort === "none") return effort;
+  const cap = LEVELS.indexOf(maxEffort);
+  const levels = LEVELS.filter((level, i) => level !== "none" && offered.has(level) && (cap < 0 || i <= cap));
+  return levels.reduce((best, level) => !best || Math.abs(LEVELS.indexOf(level) - target) <= Math.abs(LEVELS.indexOf(best) - target) ? level : best, null) || effort;
+}
+
+// Account selection must serve the chosen level exactly; never guess a wire ID.
 export function selectAntigravityVariant(variants, effort, maxEffort) {
   if (!variants) return null;
   const ceiling = LEVELS.indexOf(maxEffort);
@@ -78,4 +88,16 @@ export function selectAntigravityVariant(variants, effort, maxEffort) {
     return variants.default;
   }
   return variants.levels[LEVELS.findLast((level) => withinCeiling(level) && Object.hasOwn(variants.levels, level))] || null;
+}
+
+// Gemini 3+ uses enumerated levels. A non-Flash v3 model lacks medium;
+// only an actual xhigh preset is sent as xhigh (not an arbitrary high budget).
+export function antigravityThinkingConfig(model, at) {
+  const generation = Number(/^gemini-(\d+)/.exec(model)?.[1]);
+  if (!at || !(generation >= 3 || model.startsWith("gemini-pro-agent"))) return null;
+  const flash = model.includes("flash");
+  const thinkingLevel = at === "minimal" ? (flash ? "minimal" : "low")
+    : at === "none" ? "low" : at === "medium" && !(flash || generation > 3) ? "high"
+    : at === "max" ? "high" : at;
+  return { includeThoughts: true, thinkingLevel };
 }

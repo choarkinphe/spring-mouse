@@ -62,10 +62,18 @@ describe("provider account load balancing", () => {
     expect(await getProviderCredentials("antigravity", null, "gemini-test", { body: { reasoning_effort: "high" } }))
       .toMatchObject({ connectionId: "second", antigravityVariant: "gemini-test-high" });
     expect(await getProviderCredentials("antigravity", null, "gemini-test(medium)", {}))
-      .toMatchObject({ capabilityUnavailable: true });
+      .toMatchObject({ connectionId: "second", antigravityVariant: "gemini-test-high" });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test-high", { body: { output_config: { effort: "low" } } }))
+      .toMatchObject({ connectionId: "first", antigravityVariant: "gemini-test-low" });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test-high", { maxEffort: "medium" }))
+      .toMatchObject({ connectionId: "first", antigravityVariant: "gemini-test-low" });
     expect(await getProviderCredentials("antigravity", null, "gemini-test-high", {})).not.toHaveProperty("antigravityVariant");
     mocks.getSettings.mockResolvedValue({ modelAccessTags: { "ag/gemini-test-high": ["private"] } });
     expect(await getProviderCredentials("antigravity", null, "gemini-test(high)", { accessTags: [] }))
+      .toMatchObject({ accessDenied: true });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test-high(low)", { accessTags: [] }))
+      .toMatchObject({ accessDenied: true });
+    expect(await getProviderCredentials("antigravity", null, "gemini-test-low", { body: { reasoning_effort: "high" }, accessTags: [] }))
       .toMatchObject({ accessDenied: true });
   });
 

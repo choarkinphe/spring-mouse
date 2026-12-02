@@ -17,9 +17,10 @@ function validateClientConfig(config) {
 
 const antigravity = {
   config: ANTIGRAVITY_CONFIG,
-  flowType: "authorization_code",
-  buildAuthUrl: (config, redirectUri, state) => {
+  flowType: "authorization_code_pkce",
+  buildAuthUrl: (config, redirectUri, state, codeChallenge) => {
     validateClientConfig(config);
+    if (!codeChallenge) throw new Error("Missing Antigravity PKCE challenge");
     const params = new URLSearchParams({
       client_id: config.clientId,
       response_type: "code",
@@ -27,12 +28,15 @@ const antigravity = {
       scope: config.scopes.join(" "),
       state: state,
       access_type: "offline",
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
       prompt: "consent",
     });
     return `${config.authorizeUrl}?${params.toString()}`;
   },
-  exchangeToken: async (config, code, redirectUri) => {
+  exchangeToken: async (config, code, redirectUri, codeVerifier) => {
     validateClientConfig(config);
+    if (!codeVerifier) throw new Error("Missing Antigravity PKCE verifier");
     const response = await fetch(config.tokenUrl, {
       method: "POST",
       headers: {
@@ -44,6 +48,7 @@ const antigravity = {
         client_id: config.clientId,
         client_secret: config.clientSecret,
         code: code,
+        code_verifier: codeVerifier,
         redirect_uri: redirectUri,
       }),
     });

@@ -1,6 +1,6 @@
 import { recordRoutingDuration } from "@/lib/system/concurrency.js";
 import { getModelSyncSnapshot } from "@/lib/db/repos/modelSyncRepo.js";
-import { getAntigravityEffort, selectAntigravityVariant } from "open-sse/services/antigravityModels.js";
+import { getAntigravityEffort, nearestAntigravityEffort, selectAntigravityVariant } from "open-sse/services/antigravityModels.js";
 import { stripThinkingSuffix } from "open-sse/translator/concerns/thinkingUnified.js";
 import { PROVIDER_ID_TO_ALIAS } from "open-sse/config/providerModels.js";
 import { getApiKeyByValue, getProviderConnections, getProviderConnectionById, updateProviderConnection, updateProviderConnectionHealth, getSettings, getMouses, getMouseExecutionDetails } from "@/lib/localDb";
@@ -178,16 +178,29 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       return null;
     }
 
-    const baseModel = providerId === "antigravity" ? stripThinkingSuffix(model) : model;
-    const snapshot = providerId === "antigravity" && baseModel
+    const requestedModel = providerId === "antigravity" ? stripThinkingSuffix(model) : model;
+    const snapshot = providerId === "antigravity" && requestedModel
       ? await getModelSyncSnapshot(providerId) : null;
     const accountModels = snapshot?.accountModels;
-    const hasFamily = Object.values(accountModels || {}).some((entries) => entries.some((entry) => entry.id === baseModel && entry.antigravityVariants));
-    const effort = hasFamily ? getAntigravityEffort(model, options.body, settings.providerThinking?.[providerId]?.mode) : null;
+    const families = accountModels ? connections.flatMap(({ id }) => accountModels[id] || []).filter((entry) => entry.antigravityVariants) : [];
+    // Magpie sentID: a request level can retarget a known wire preset to a sibling.
+    // With no override keep the named preset; never infer a family by trimming its ID.
+    const explicitEffort = families.length ? getAntigravityEffort(model, options.body) : null;
+    const namedFamily = families.find((entry) => entry.id === requestedModel)
+      || ((explicitEffort || options.maxEffort) && families.find((entry) =>
+        Object.values(entry.antigravityVariants.levels).includes(requestedModel)));
+    const baseModel = namedFamily?.id || requestedModel;
+    const hasFamily = !!namedFamily;
+    const effort = hasFamily && baseModel !== requestedModel
+      ? explicitEffort || Object.entries(namedFamily.antigravityVariants.levels).find(([, id]) => id === requestedModel)?.[0]
+      : hasFamily ? getAntigravityEffort(model, options.body, settings.providerThinking?.[providerId]?.mode) : null;
+    const selectedEffort = effort ? nearestAntigravityEffort(effort, new Set(families
+      .filter((entry) => entry.id === baseModel)
+      .flatMap((entry) => Object.keys(entry.antigravityVariants.levels))), options.maxEffort) : null;
     const variantByAccount = new Map();
     if (hasFamily) for (const { id } of connections) {
       const family = accountModels?.[id]?.find((entry) => entry.id === baseModel);
-      const variant = selectAntigravityVariant(family?.antigravityVariants, effort, options.maxEffort);
+      const variant = selectAntigravityVariant(family?.antigravityVariants, selectedEffort, options.maxEffort);
       // An account may offer the base ID natively, with no discrete variants.
       if (variant || (family && !family.antigravityVariants && !effort && !options.maxEffort)) {
         variantByAccount.set(id, variant || family.id);
@@ -233,7 +246,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       const prefix = c.providerSpecificData?.prefix;
       // Check both the logical model and the wire preset; a base ID must not
       // bypass access tags that already protect a legacy variant ID.
-      return [baseModel, variant].every((id) => canAccessWithTags(requestAccessTags, getModelAccessTags(
+      return [requestedModel, baseModel, variant].every((id) => canAccessWithTags(requestAccessTags, getModelAccessTags(
         tags, `${providerId}/${id}`, `${alias}/${id}`, prefix && `${prefix}/${id}`, id,
       )));
     };
@@ -553,7 +566,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
         lastRefreshFailureCode: connection.lastRefreshFailureCode,
         accountRestriction: connection.accountRestriction,
         projectId: connection.projectId,
-        ...(hasFamily ? { antigravityVariant: variantByAccount.get(connection.id) } : {}),
+        ...(hasFamily ? { antigravityVariant: variantByAccount.get(connection.id), antigravityEffort: selectedEffort } : {}),
         connectionName: connection.displayName || connection.name || connection.email || connection.id,
         copilotToken: connection.providerSpecificData?.copilotToken,
         mouseExecution,

@@ -35,7 +35,10 @@ describe("Antigravity OAuth configuration validation", () => {
   });
 
   it("builds a valid authorization URL without the client secret", () => {
-    const url = new URL(antigravity.buildAuthUrl(config, redirectUri, "test-state"));
+    expect(antigravity.flowType).toBe("authorization_code_pkce");
+    const url = new URL(antigravity.buildAuthUrl(config, redirectUri, "test-state", "test-challenge"));
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("code_challenge")).toBe("test-challenge");
     expect(url.searchParams.get("client_id")).toBe(config.clientId);
     expect(url.searchParams.get("redirect_uri")).toBe(redirectUri);
     expect(url.searchParams.get("state")).toBe("test-state");
@@ -56,12 +59,15 @@ describe("Antigravity OAuth configuration validation", () => {
     const tokens = { access_token: "test-access", refresh_token: "test-refresh" };
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => tokens });
     vi.stubGlobal("fetch", fetchMock);
-    await expect(antigravity.exchangeToken(config, "test-code", redirectUri)).resolves.toEqual(tokens);
+    await expect(antigravity.exchangeToken(config, "test-code", redirectUri)).rejects.toThrow("PKCE verifier");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(antigravity.exchangeToken(config, "test-code", redirectUri, "test-verifier")).resolves.toEqual(tokens);
     const [url, request] = fetchMock.mock.calls[0];
     expect(url).toBe(config.tokenUrl);
     expect(request.body.get("client_id")).toBe(config.clientId);
     expect(request.body.get("client_secret")).toBe(config.clientSecret);
     expect(request.body.get("code")).toBe("test-code");
+    expect(request.body.get("code_verifier")).toBe("test-verifier");
     expect(request.body.get("redirect_uri")).toBe(redirectUri);
   });
 });

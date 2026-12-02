@@ -1,3 +1,4 @@
+import { antigravityThinkingConfig } from "../services/antigravityModels.js";
 import { randomUUID } from "node:crypto";
 import { detectFormat, getTargetFormat, resolveTransport } from "../services/provider.js";
 import { translateRequest } from "../translator/index.js";
@@ -305,6 +306,14 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // provider's native Messages input only; its response remains OpenAI SSE.
   if (provider === "devin" && sourceFormat === FORMATS.CLAUDE) {
     translatedBody._devinNative = body;
+  }
+
+  // Discrete Gemini presets encode the selected effort in the ID *and*, for an
+  // explicit request, in generationConfig. Use the account directory level, not
+  // the spelling of a legacy ID or the original pre-ceiling request.
+  if (provider === "antigravity" && translatedBody.request) {
+    const tc = antigravityThinkingConfig(upstreamModel, credentials?.antigravityEffort);
+    if (tc) (translatedBody.request.generationConfig ||= {}).thinkingConfig = tc;
   }
 
   // Native multi-endpoint transports must send the same streaming mode that the

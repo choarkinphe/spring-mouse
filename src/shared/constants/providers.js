@@ -1,3 +1,4 @@
+import { isMagpieProvider } from "open-sse/shared/magpieGateway.js";
 // Provider definitions
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { RISK_NOTICE } from "@/shared/constants/providersDisplay";
@@ -245,3 +246,6 @@ export const USAGE_SUPPORTED_PROVIDERS = REGISTRY
 export const USAGE_APIKEY_PROVIDERS = REGISTRY
   .filter(r => r.features?.usageApikey)
   .map(r => r.id);
+
+export const supportsUsageProvider = id => isMagpieProvider(id) || USAGE_SUPPORTED_PROVIDERS.includes(id);
+export const supportsApiKeyUsage = id => isMagpieProvider(id) || USAGE_APIKEY_PROVIDERS.includes(id);

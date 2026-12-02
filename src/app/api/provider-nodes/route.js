@@ -4,6 +4,8 @@ import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING
 import { generateId } from "@/shared/utils";
 import { isCustomChannelIconSrc, normalizeCustomChannelIconSrc } from "@/shared/constants/customChannelIcons";
 
+import { MAGPIE_ICON, MAGPIE_PROVIDER_PREFIX, normalizeMagpieBaseUrl } from "open-sse/shared/magpieGateway.js";
+
 export const dynamic = "force-dynamic";
 
 const OPENAI_COMPATIBLE_DEFAULTS = {
@@ -61,14 +63,20 @@ export async function POST(request) {
         return NextResponse.json({ error: "Invalid OpenAI compatible API type" }, { status: 400 });
       }
 
+      const magpie = body.preset === "magpie";
+      const address = magpie ? normalizeMagpieBaseUrl(baseUrl) : (baseUrl || OPENAI_COMPATIBLE_DEFAULTS.baseUrl).trim();
+      if (!address) return NextResponse.json({ error: "请输入有效的 Magpie API 地址" }, { status: 400 });
+      if (magpie && (await getProviderNodes()).some(n => n.prefix === prefix.trim())) {
+        return NextResponse.json({ error: "此前缀已被其他渠道使用，请选择不同前缀。" }, { status: 409 });
+      }
       const node = await createProviderNode({
-        id: `${OPENAI_COMPATIBLE_PREFIX}${apiType}-${generateId()}`,
+        id: `${magpie ? MAGPIE_PROVIDER_PREFIX : OPENAI_COMPATIBLE_PREFIX}${apiType}-${generateId()}`,
         type: "openai-compatible",
         prefix: prefix.trim(),
         apiType,
-        baseUrl: (baseUrl || OPENAI_COMPATIBLE_DEFAULTS.baseUrl).trim(),
+        baseUrl: address,
         name: name.trim(),
-        icon: sanitizedIcon,
+        icon: magpie ? MAGPIE_ICON : sanitizedIcon,
       });
       return NextResponse.json({ node }, { status: 201 });
     }

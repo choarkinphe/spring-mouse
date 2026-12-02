@@ -1,3 +1,4 @@
+import { isMagpieProvider, normalizeMagpieBaseUrl } from "open-sse/shared/magpieGateway.js";
 import { NextResponse } from "next/server";
 import {
   getProviderConnectionById,
@@ -185,7 +186,8 @@ export async function PUT(request, { params }) {
           { status: 400 },
         );
       } else {
-        incomingSpecificData.baseUrl = candidate.replace(/\/+$/, "");
+        incomingSpecificData.baseUrl = isMagpieProvider(existing.provider) ? normalizeMagpieBaseUrl(candidate) : candidate.replace(/\/+$/, "");
+        if (!incomingSpecificData.baseUrl) return NextResponse.json({ error: "请输入有效的 Magpie API 地址" }, { status: 400 });
       }
     }
 

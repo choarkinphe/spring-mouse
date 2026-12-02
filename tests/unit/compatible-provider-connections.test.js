@@ -83,6 +83,32 @@ describe("compatible provider connections API", () => {
     else process.env.DATA_DIR = originalDataDir;
   });
 
+  it("creates a Magpie instance with its own base URL, model prefix, icon and usage support", async () => {
+    const ctx = await setupTestContext({ id: "openai-compatible-other", name: "Other", prefix: "other", type: "openai-compatible", apiType: "chat", baseUrl: "https://other.test/v1" });
+    cleanup = ctx.cleanup;
+    const { POST: create } = await import("@/app/api/provider-nodes/route.js");
+    const { supportsLiveModelSync, supportsApiKeyUsage } = await import("@/shared/constants/providers.js");
+    const add = (baseUrl, prefix = "magpie") => create(new Request("http://localhost/api/provider-nodes", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "magpie", type: "openai-compatible", apiType: "responses", baseUrl, name: "Magpie", prefix }),
+    }));
+    expect((await add("https://gateway.test/?k=web-login")).status).toBe(400);
+    const result = await add("https://gateway.test/team/");
+    expect(result.status).toBe(201);
+    const { node } = await result.json();
+    expect(node.id).toMatch(/^openai-compatible-magpie-responses-/);
+    expect(node.baseUrl).toBe("https://gateway.test/team/v1");
+    expect(node.icon).toBe("/providers/magpie.svg");
+    expect(supportsLiveModelSync(node.id)).toBe(true);
+    expect(supportsApiKeyUsage(node.id)).toBe(true);
+    expect(supportsApiKeyUsage(ctx.node.id)).toBe(false);
+    expect((await add("https://another.test/v1")).status).toBe(409);
+    expect((await add("https://another.test/v1", "magpie-two")).status).toBe(201);
+    const saved = await ctx.POST(makeRequest(node.id));
+    expect(saved.status).toBe(201);
+    expectCompatibleConnection((await saved.json()).connection, node, { apiType: "responses" });
+  });
+
   it("creates one API-key connection for an OpenAI-compatible node", async () => {
     const ctx = await setupTestContext({
       id: "openai-compatible-test",

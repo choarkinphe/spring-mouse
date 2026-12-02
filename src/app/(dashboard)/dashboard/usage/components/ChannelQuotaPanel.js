@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Card from "@/shared/components/Card";
-import { AI_PROVIDERS, USAGE_APIKEY_PROVIDERS, USAGE_SUPPORTED_PROVIDERS } from "@/shared/constants/providers";
+import { AI_PROVIDERS, supportsApiKeyUsage, supportsUsageProvider } from "@/shared/constants/providers";
 import { getProviderIconSrc } from "@/shared/utils/providerIcon";
 import { formatQuotaBalance, formatRemainingQuota, getQuotaCache, getRemainingPercentage, parseQuotaData, setQuotaCache } from "./ProviderLimits/utils";
 import useProviderStore from "@/store/providerStore";
@@ -29,8 +29,8 @@ async function mapWithConcurrency(items, limit, worker) {
 function canTrackQuota(connection) {
   const isApiKey = connection.authType === "apikey" || connection.authType === "api_key";
   return connection.isActive !== false
-    && USAGE_SUPPORTED_PROVIDERS.includes(connection.provider)
-    && (connection.authType === "oauth" || (isApiKey && USAGE_APIKEY_PROVIDERS.includes(connection.provider)));
+    && supportsUsageProvider(connection.provider)
+    && (connection.authType === "oauth" || (isApiKey && supportsApiKeyUsage(connection.provider)));
 }
 
 function getChannelLabel(connection) {

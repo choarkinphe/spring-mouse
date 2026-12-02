@@ -5,6 +5,8 @@ import PropTypes from "prop-types";
 import { Badge, Button, Input, Select } from "@/shared/components";
 import Drawer from "@/shared/components/Drawer";
 
+import { normalizeMagpieBaseUrl } from "open-sse/shared/magpieGateway.js";
+
 const VARIANT_CONFIG = {
   openai: {
     title: "Add OpenAI Compatible",
@@ -16,6 +18,12 @@ const VARIANT_CONFIG = {
     modelIdPlaceholder: "e.g. gpt-4, claude-3-opus",
     errorLabel: "OpenAI Compatible",
     hasApiType: true,
+  },
+  magpie: {
+    title: "添加 Magpie 渠道", type: "openai-compatible", defaultBaseUrl: "",
+    namePlaceholder: "Magpie", prefixPlaceholder: "magpie",
+    baseUrlHint: "填写此 Magpie 实例的 API 地址（自动补全 /v1），不要粘贴管理页登录链接。",
+    modelIdPlaceholder: "provider/model", errorLabel: "Magpie", hasApiType: true,
   },
   anthropic: {
     title: "Add Anthropic Compatible",
@@ -38,8 +46,8 @@ const API_TYPE_OPTIONS = [
 function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = false }) {
   const config = VARIANT_CONFIG[variant];
   const initialFormData = () => ({
-    name: "",
-    prefix: "",
+    name: variant === "magpie" ? "Magpie" : "",
+    prefix: variant === "magpie" ? "magpie" : "",
     ...(config.hasApiType ? { apiType: "chat" } : {}),
     baseUrl: config.defaultBaseUrl,
   });
@@ -51,6 +59,8 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
 
+  const endpoint = variant === "magpie" ? normalizeMagpieBaseUrl(formData.baseUrl) : formData.baseUrl.trim();
+
   const handleClose = () => {
     setFormData(initialFormData());
     setCheckKey("");
@@ -60,7 +70,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
   };
 
   const handleSubmit = async () => {
-    if (!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim()) return;
+    if (!formData.name.trim() || !formData.prefix.trim() || !endpoint) return;
     setSubmitting(true);
     try {
       const res = await fetch("/api/provider-nodes", {
@@ -70,16 +80,19 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
           name: formData.name,
           prefix: formData.prefix,
           ...(config.hasApiType ? { apiType: formData.apiType } : {}),
-          baseUrl: formData.baseUrl,
+          baseUrl: endpoint,
           type: config.type,
+          ...(variant === "magpie" ? { preset: "magpie" } : {}),
         }),
       });
       const data = await res.json();
       if (res.ok) {
-        onCreated(data.node);
+        onCreated(data.node, variant === "magpie" ? checkKey.trim() : "");
         setFormData(initialFormData());
         setCheckKey("");
         setValidationResult(null);
+      } else {
+        setValidationResult({ valid: false, error: data.error || "创建失败" });
       }
     } catch (error) {
       console.log(`Error creating ${config.errorLabel} node:`, error);
@@ -95,7 +108,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          baseUrl: formData.baseUrl,
+          baseUrl: endpoint,
           apiKey: checkKey,
           type: config.type,
           modelId: checkModelId.trim() || undefined,
@@ -164,7 +177,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
           hint={config.baseUrlHint}
         />
         <Input
-          label="API Key (for Check)"
+          label={variant === "magpie" ? "Magpie Gateway Key（非网页登录密钥）" : "API Key (for Check)"}
           type="password"
           value={checkKey}
           onChange={(e) => setCheckKey(e.target.value)}
@@ -179,7 +192,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <Button
             onClick={handleValidate}
-            disabled={!checkKey || validating || !formData.baseUrl.trim()}
+            disabled={!checkKey || validating || !endpoint}
             variant="secondary"
             className="w-full sm:w-auto"
           >
@@ -194,7 +207,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
             disabled={
               !formData.name.trim() ||
               !formData.prefix.trim() ||
-              !formData.baseUrl.trim() ||
+              !endpoint ||
               submitting
             }
           >
@@ -210,7 +223,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated, nested = fals
 }
 
 AddCompatibleModal.propTypes = {
-  variant: PropTypes.oneOf(["openai", "anthropic"]).isRequired,
+  variant: PropTypes.oneOf(["openai", "anthropic", "magpie"]).isRequired,
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onCreated: PropTypes.func.isRequired,

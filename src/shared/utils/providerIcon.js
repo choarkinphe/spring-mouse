@@ -1,3 +1,4 @@
+import { MAGPIE_ICON, isMagpieProvider } from "open-sse/shared/magpieGateway.js";
 // Provider icon paths under /public/providers.
 // Alias related brands; session-cache 404s so one miss never spams again.
 
@@ -33,6 +34,7 @@ export function resolveProviderIconId(providerId) {
 
 /** `/providers/{id}.png` or null when previously failed. */
 export function getProviderIconSrc(providerId) {
+  if (providerId === "magpie" || isMagpieProvider(providerId)) return MAGPIE_ICON;
   const id = resolveProviderIconId(providerId);
   if (id === "openai") return "/providers/openai.svg";
   return id ? `/providers/${id}.png` : null;

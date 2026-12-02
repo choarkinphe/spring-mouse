@@ -18,6 +18,8 @@ import { getKimiUsage } from "./usage/kimi.js";
 import { getDeepseekUsage } from "./usage/deepseek.js";
 import { getOpenCodeGoUsage } from "./usage/opencode-go.js";
 import { getCoreCodeUsage } from "./usage/corecode.js";
+import { getMagpieUsage } from "./usage/magpie.js";
+import { isMagpieProvider } from "../shared/magpieGateway.js";
 import { resolveQoderCredentials } from "./qoderModels.js";
 import {
   getIflowUsage,
@@ -88,7 +90,7 @@ export async function getUsageForProvider(connection, proxyOptions = null, optio
     ...(projectId ? { projectId } : {}),
   };
 
-  const handler = USAGE_HANDLERS[provider];
+  const handler = isMagpieProvider(provider) ? getMagpieUsage : USAGE_HANDLERS[provider];
   if (!handler) return { message: `Usage API not implemented for ${provider}` };
   return await handler({
     provider,

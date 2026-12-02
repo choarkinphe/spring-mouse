@@ -7,14 +7,15 @@ import {
   FREE_PROVIDERS,
   FREE_TIER_PROVIDERS,
   OAUTH_PROVIDERS,
-  USAGE_APIKEY_PROVIDERS,
-  USAGE_SUPPORTED_PROVIDERS,
+  supportsApiKeyUsage,
+  supportsUsageProvider,
   isAnthropicCompatibleProvider,
   isOpenAICompatibleProvider,
 } from "@/shared/constants/providers";
 import { Badge, Button, ConfirmModal, ModuleSkeleton, CursorAuthModal, DashboardHero, EditConnectionModal, GitLabAuthModal, IFlowCookieModal, KiroOAuthWrapper, OAuthModal, Select, Toggle, Tooltip } from "@/shared/components";
 import Input from "@/shared/components/Input";
 import Drawer from "@/shared/components/Drawer";
+import { isMagpieProvider } from "open-sse/shared/magpieGateway.js";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getProviderIconSrc } from "@/shared/utils/providerIcon";
 import { normalizeCustomChannelIconSrc } from "@/shared/constants/customChannelIcons";
@@ -34,10 +35,12 @@ import EditCompatibleNodeModal from "../[id]/EditCompatibleNodeModal";
 import ConnectionFailureAnalysis from "./ConnectionFailureAnalysis";
 import { getConnectionErrorEvidence } from "@/shared/utils/connectionErrorEvidence";
 
+const MAGPIE_PICKER_ENTRY = { id: "magpie", name: "Magpie", color: "#7391ac", textIcon: "M" };
+
 const CATEGORY_OPTIONS = [
   { id: "oauth", label: "OAuth", providers: OAUTH_PROVIDERS },
   { id: "free", label: "免费套餐", providers: { ...FREE_PROVIDERS, ...FREE_TIER_PROVIDERS } },
-  { id: "apikey", label: "API Key", providers: APIKEY_PROVIDERS },
+  { id: "apikey", label: "API Key", providers: { ...APIKEY_PROVIDERS, magpie: MAGPIE_PICKER_ENTRY } },
 ];
 
 const PROVIDER_CONCURRENCY_DEFAULTS = {
@@ -71,8 +74,8 @@ const LB_MENU_ITEM = "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-
 
 function canTrackQuota(connection) {
   const isApiKey = connection.authType === "apikey" || connection.authType === "api_key";
-  return USAGE_SUPPORTED_PROVIDERS.includes(connection.provider) && (
-    connection.authType === "oauth" || (isApiKey && USAGE_APIKEY_PROVIDERS.includes(connection.provider))
+  return supportsUsageProvider(connection.provider) && (
+    connection.authType === "oauth" || (isApiKey && supportsApiKeyUsage(connection.provider))
   );
 }
 
@@ -381,10 +384,10 @@ function isCompatibleProviderId(providerId) {
     && (isOpenAICompatibleProvider(providerId) || isAnthropicCompatibleProvider(providerId));
 }
 
-function ProviderConfigurationDrawer({ isOpen, provider, category, mouses = [], onClose, onConnectionCreated, onCreated }) {
+function ProviderConfigurationDrawer({ isOpen, provider, category, initialKey = "", mouses = [], onClose, onConnectionCreated, onCreated }) {
   const methods = getSetupMethods(provider, category);
   const [authMethod, setAuthMethod] = useState(methods[0]);
-  const [apiKey, setApiKey] = useState("");
+  const [apiKey, setApiKey] = useState(initialKey);
   const [displayName, setDisplayName] = useState("");
   const [priority, setPriority] = useState("1");
   const [defaultModel, setDefaultModel] = useState("");
@@ -604,10 +607,11 @@ function ProviderPickerDrawer({ isOpen, onClose, onConnectionCreated, onCreated,
     onClose();
   };
 
-  const handleCompatibleCreated = (node) => {
+  const handleCompatibleCreated = (node, checkedKey = "") => {
     setCompatibleVariant(null);
     setSelectedProvider({
       id: node.id,
+      checkedKey,
       name: node.name,
       color: node.type === "anthropic-compatible" ? "#D97757" : "#10A37F",
       textIcon: node.type === "anthropic-compatible" ? "AC" : "OC",
@@ -667,7 +671,7 @@ function ProviderPickerDrawer({ isOpen, onClose, onConnectionCreated, onCreated,
               <button
                 key={provider.id}
                 type="button"
-                onClick={() => { setSelectedProvider(provider); setSelectedCategory(category); }}
+                onClick={() => { if (provider.id === "magpie") { setCompatibleVariant("magpie"); return; } setSelectedProvider(provider); setSelectedCategory(category); }}
                 className="group flex min-w-0 items-center gap-3 rounded-xl border border-border-subtle bg-bg/35 p-3 text-left transition-colors hover:border-[#38bdf8]/40 hover:bg-[#38bdf8]/[0.055]"
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${provider.color || "#38bdf8"}20` }}>
@@ -699,6 +703,7 @@ function ProviderPickerDrawer({ isOpen, onClose, onConnectionCreated, onCreated,
           key={selectedProvider.id}
           isOpen={true}
           provider={selectedProvider}
+          initialKey={selectedProvider.checkedKey}
           category={selectedCategory}
           mouses={mouses}
           onClose={() => setSelectedProvider(null)}
@@ -706,6 +711,7 @@ function ProviderPickerDrawer({ isOpen, onClose, onConnectionCreated, onCreated,
           onCreated={onCreated}
         />
       )}
+      <AddCompatibleModal variant="magpie" isOpen={compatibleVariant === "magpie"} nested onClose={() => setCompatibleVariant(null)} onCreated={handleCompatibleCreated} />
       <AddCompatibleModal
         variant="openai"
         isOpen={compatibleVariant === "openai"}
@@ -793,7 +799,7 @@ function ChannelCreatedModal({ created, onClose, onAddAnother }) {
   );
 }
 
-function ChannelRow({ connection, quotas, quotaLoading, resetCreditCount, resetCredits, resetting, resetError, isFirst, isLast, reordering, mouse, testState, concurrency, onRefreshQuota, onResetCodexLimit, onToggle, onMoveUp, onMoveDown, onEdit }) {
+function ChannelRow({ connection, quotas, quotaNote, quotaLoading, resetCreditCount, resetCredits, resetting, resetError, isFirst, isLast, reordering, mouse, testState, concurrency, onRefreshQuota, onResetCodexLimit, onToggle, onMoveUp, onMoveDown, onEdit }) {
   const providerName = getProviderName(connection.provider);
   const providerColor = getProviderColor(connection.provider);
   const quotaAvailable = canTrackQuota(connection);
@@ -966,6 +972,7 @@ function ChannelRow({ connection, quotas, quotaLoading, resetCreditCount, resetC
 
       <div className="min-w-0 lg:border-l lg:border-white/[0.065] lg:pl-6">
         <ChannelQuota quotas={quotas} loading={quotaLoading} />
+        {quotaNote && <p className="mt-1 text-xs text-text-muted">{quotaNote}</p>}
         <CodeBuddyCheckin connection={connection} onRefreshQuota={onRefreshQuota} />
         <div className="mt-2 flex min-w-0 items-center text-xs">
           {errorEvidence && connection.isActive !== false ? (
@@ -1184,7 +1191,7 @@ function ChannelGroupRail({ groups, activeProvider, onSelect, onSort, onAdd, sor
   );
 }
 
-function ChannelGroup({ group, quotaData, quotaLoading, resetCreditsByConnection, resettingConnectionId, resetErrors, providerStrategies, modelCounts, mousesById, concurrency, health, reordering, testRun, onRefreshQuota, onResetCodexLimit, onToggle, onMoveConnection, onConfigureStrategy, onSetLoadBalance, onSetRoundRobinLimit, onAddAccount, onEditConnection, onToggleAll, onRunOneByOne, onStopOneByOne, onOpenModels, onConfigureNode }) {
+function ChannelGroup({ group, quotaData, quotaNotes, quotaLoading, resetCreditsByConnection, resettingConnectionId, resetErrors, providerStrategies, modelCounts, mousesById, concurrency, health, reordering, testRun, onRefreshQuota, onResetCodexLimit, onToggle, onMoveConnection, onConfigureStrategy, onSetLoadBalance, onSetRoundRobinLimit, onAddAccount, onEditConnection, onToggleAll, onRunOneByOne, onStopOneByOne, onOpenModels, onConfigureNode }) {
   const [lbMenuOpen, setLbMenuOpen] = useState(false);
   const activeCount = group.connections.filter((connection) => connection.isActive !== false).length;
   const quotaCount = group.connections.filter((connection) => quotaData[connection.id]?.length > 0).length;
@@ -1445,6 +1452,7 @@ function ChannelGroup({ group, quotaData, quotaLoading, resetCreditsByConnection
             key={connection.id}
             connection={connection}
             quotas={quotaData[connection.id]}
+            quotaNote={quotaNotes[connection.id]}
             quotaLoading={quotaLoading[connection.id]}
             resetCreditCount={getResetCreditCount(resetCreditsByConnection[connection.id])}
             resetCredits={resetCreditsByConnection[connection.id] || null}
@@ -1795,6 +1803,7 @@ export default function ChannelManagement({ initialDetailProviderId = null }) {
   const [channelOrderError, setChannelOrderError] = useState("");
   const [modelCounts, setModelCounts] = useState({});
   const [quotaData, setQuotaData] = useState({});
+  const [quotaNotes, setQuotaNotes] = useState({});
   const [quotaLoading, setQuotaLoading] = useState({});
   const [resetCreditsByConnection, setResetCreditsByConnection] = useState({});
   const [resettingConnectionId, setResettingConnectionId] = useState(null);
@@ -1876,6 +1885,10 @@ export default function ChannelManagement({ initialDetailProviderId = null }) {
     try {
       const response = await fetch(`/api/usage/${connection.id}${force ? "?force=1" : ""}`);
       const data = await response.json().catch(() => ({}));
+      if (isMagpieProvider(connection.provider)) {
+        setQuotaNotes(current => ({ ...current, [connection.id]: data.message || data.error || null }));
+        if (!response.ok || data.error) setQuotaData(current => ({ ...current, [connection.id]: [] }));
+      }
       if (response.ok && !data.error) {
         setQuotaData((current) => ({ ...current, [connection.id]: parseQuotaData(connection.provider, data) }));
       }
@@ -2434,6 +2447,7 @@ export default function ChannelManagement({ initialDetailProviderId = null }) {
               key={activeChannelGroup.provider}
               group={activeChannelGroup}
               quotaData={quotaData}
+              quotaNotes={quotaNotes}
               quotaLoading={quotaLoading}
               resetCreditsByConnection={resetCreditsByConnection}
               resettingConnectionId={resettingConnectionId}

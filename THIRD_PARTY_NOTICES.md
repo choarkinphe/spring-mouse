@@ -102,3 +102,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Magpie channel icon
+
+`public/providers/magpie.svg` adapts `build/icon/magpie-small.svg` from [yetone/magpie v0.1.5342](https://github.com/yetone/magpie/tree/v0.1.5342). Copyright (c) 2026 yetone. Used under the MIT license reproduced above.

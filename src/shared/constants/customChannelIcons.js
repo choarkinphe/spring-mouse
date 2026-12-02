@@ -1,4 +1,5 @@
 export const CUSTOM_CHANNEL_ICON_OPTIONS = [
+  { id: "magpie", label: "Magpie", src: "/providers/magpie.svg" },
   { id: "openai", label: "OpenAI", src: "/providers/openai.svg" },
   { id: "anthropic", label: "Anthropic", src: "/providers/anthropic.png" },
   { id: "gemini", label: "Gemini", src: "/providers/gemini.png" },

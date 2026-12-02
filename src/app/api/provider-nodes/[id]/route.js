@@ -3,6 +3,8 @@ import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderCon
 import { isCustomChannelIconSrc, normalizeCustomChannelIconSrc } from "@/shared/constants/customChannelIcons";
 import { purgeChannelModelRowsByProviderId } from "@/lib/db/modelCleanup";
 
+import { isMagpieProvider, normalizeMagpieBaseUrl } from "open-sse/shared/magpieGateway.js";
+
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
   try {
@@ -65,7 +67,8 @@ export async function PUT(request, { params }) {
       ? normalizeCustomChannelIconSrc(icon)
       : normalizeCustomChannelIconSrc(node.icon);
 
-    let sanitizedBaseUrl = baseUrl.trim();
+    let sanitizedBaseUrl = isMagpieProvider(id) ? normalizeMagpieBaseUrl(baseUrl) : baseUrl.trim();
+    if (!sanitizedBaseUrl) return NextResponse.json({ error: "请输入有效的 Magpie API 地址" }, { status: 400 });
     
     // Sanitize Base URL for Anthropic Compatible
     if (node.type === "anthropic-compatible") {

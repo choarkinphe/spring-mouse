@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_REQUEST_REFUSAL } from "../shared/antigravityRequestRefusal.js";
 /**
  * Shared combo (model combo) handling with fallback support
  */
@@ -669,6 +670,10 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
         return result;
       }
 
+      // Return the typed rejection intact when this branch is exhausted, including
+      // across nested combos. Ordinary client 400s never opt into this fallback.
+      if (result[Symbol.for(ANTIGRAVITY_REQUEST_REFUSAL)] && i === rotatedModels.length - 1) return result;
+
       // Extract error info from response
       let errorText = result.statusText || "";
       let retryAfter = null;
@@ -697,7 +702,7 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       // Check if should fallback to next model
       const { shouldFallback } = checkFallbackError(result.status, errorText);
 
-      if (!shouldFallback) {
+      if (!shouldFallback && !result[Symbol.for(ANTIGRAVITY_REQUEST_REFUSAL)]) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
         return result;
       }

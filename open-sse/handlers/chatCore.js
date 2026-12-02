@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_REQUEST_REFUSAL, isAntigravityRequestRefusal } from "../shared/antigravityRequestRefusal.js";
 import { antigravityThinkingConfig } from "../services/antigravityModels.js";
 import { randomUUID } from "node:crypto";
 import { detectFormat, getTargetFormat, resolveTransport } from "../services/provider.js";
@@ -646,6 +647,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
           }
           if (retryResult.response.ok || retryRestricted) {
             providerResponse = retryResult.response;
+            finalBody = retryResult.transformedBody;
             providerUrl = retryResult.url;
             providerResponseFormat = retryResult.responseFormat || targetFormat;
           }
@@ -677,6 +679,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     // upstream body and the true origin, instead of being indistinguishable from
     // a real upstream HTTP error status.
     const upstreamError = providerResponse.__smUpstreamError || parsed.upstreamError;
+    const requestRefusal = provider === "antigravity" && isAntigravityRequestRefusal(providerResponse, upstreamError.body, finalBody);
+    if (requestRefusal) upstreamError.failureKind = ANTIGRAVITY_REQUEST_REFUSAL;
     compactionDiag?.emit("end", { status: statusCode, outcome: "upstream_rejected", error: upstreamError?.body || message, body: finalBody || translatedBody });
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${statusCode}` }).catch(() => { });
     saveFailedUsage("upstream", statusCode, upstreamError?.body || message);
@@ -689,7 +693,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       tokens: { prompt_tokens: 0, completion_tokens: 0 },
       request: extractRequestConfig(body, stream),
       providerRequest: finalBody || translatedBody || null,
-      response: { error: message, status: statusCode, thinking: null },
+      response: { error: message, status: statusCode, thinking: null, ...(requestRefusal && { failureKind: ANTIGRAVITY_REQUEST_REFUSAL }) },
       pxpipe: pxpipeSummary,
       status: "error"
     })).catch(() => { });
@@ -702,6 +706,12 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       log.errorLine(reqTag, "✗", `UPSTREAM ${statusCode} · ${source} · ${provider}/${model} · ${Date.now() - requestStartTime}ms${urlStr}\n    ${errMsg}${raw}`);
     }
     reqLogger.logError(new Error(message), finalBody || translatedBody);
+    if (requestRefusal) {
+      const result = createErrorResult(HTTP_STATUS.BAD_REQUEST, "Antigravity returned HTTP 429 for this request’s system instructions; no account cooldown was applied.", null, upstreamError);
+      result.blockedReason = ANTIGRAVITY_REQUEST_REFUSAL;
+      result.response[Symbol.for(ANTIGRAVITY_REQUEST_REFUSAL)] = true;
+      return result;
+    }
     const result = createErrorResult(statusCode, errMsg, resetsAtMs, upstreamError);
     if (isWorkBuddyRestriction(provider, upstreamError?.body)) result.response = workBuddyRestrictionResponse(errMsg);
     return result;

@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_REQUEST_REFUSAL } from "open-sse/shared/antigravityRequestRefusal.js";
 import { randomUUID } from "node:crypto";
 import { withRouteLease } from "../services/routeLease.js";
 import "open-sse/index.js";
@@ -1033,6 +1034,11 @@ async function handleSingleModelChatInner(body, modelStr, clientRawRequest = nul
     if (result.blockedReason === "deadline_exceeded") {
       attempt.complete({ outcome: "failed", terminalReason: "deadline_exceeded" });
       saveOutcome("blocked:deadline_exceeded");
+      return result.response;
+    }
+
+    if (result.blockedReason === ANTIGRAVITY_REQUEST_REFUSAL) {
+      attempt.complete({ outcome: "failed", terminalReason: ANTIGRAVITY_REQUEST_REFUSAL, upstreamStatus: result.upstreamError.status });
       return result.response;
     }
 

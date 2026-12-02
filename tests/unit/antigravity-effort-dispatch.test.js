@@ -32,3 +32,18 @@ it("sends the mapped Antigravity wire model without a competing budget", async (
   expect(sent.request.generationConfig).not.toHaveProperty("maxOutputTokens");
   expect(body.reasoning_effort).toBe("high");
 });
+
+it("returns a typed request error while recording the actual Google 429", async () => {
+  const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
+  const upstream = { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Resource has been exhausted (e.g. check quota)." } };
+  const transformedBody = { request: { systemInstruction: { parts: [{ text: "You are Hermes Agent" }] } } };
+  execute.mockResolvedValueOnce({ response: Response.json(upstream, {status: 429}), transformedBody, headers: {} });
+  const result = await handleChatCore({
+    body: {model: "ag/gemini-test", messages: [{role: "user", content: "hello"}]},
+    credentials: {projectId: "test-project"}, modelInfo: {provider: "antigravity", model: "gemini-test"},
+    sourceFormatOverride: "openai", connectionId: "fixture", log: {debug: vi.fn(), info: vi.fn(), warn: vi.fn()},
+    rtkEnabled: false, headroomEnabled: false, cavemanEnabled: false, ponytailEnabled: false, pxpipeEnabled: false,
+  });
+  expect(result).toMatchObject({success: false, status: 400, blockedReason: "antigravity_request_refusal", upstreamError: {status: 429, body: JSON.stringify(upstream)}});
+  expect(result.response[Symbol.for(result.blockedReason)]).toBe(true);
+});

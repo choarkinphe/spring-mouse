@@ -1,3 +1,4 @@
+import { isAntigravityRequestRefusal } from "../shared/antigravityRequestRefusal.js";
 import crypto from "crypto";
 import { BaseExecutor } from "./base.js";
 import { PROVIDERS } from "../config/providers.js";
@@ -403,7 +404,7 @@ export class AntigravityExecutor extends BaseExecutor {
   // Hook called by BaseExecutor.tryRetry: derive delay from Retry-After (header → body),
   // cap at MAX_RETRY_AFTER_MS, else retry transient Antigravity failures with backoff.
   // Return false to veto (fallback URL / final error).
-  async computeRetryDelay(response, attempt) {
+  async computeRetryDelay(response, attempt, _delay, sent) {
     let bodyText = "";
     let errorJson = null;
     let retryMs = this.parseRetryHeaders(response.headers);
@@ -415,6 +416,7 @@ export class AntigravityExecutor extends BaseExecutor {
       // ignore parse errors → fall through to status/message based retry
     }
 
+    if (isAntigravityRequestRefusal(response, errorJson, sent)) return false;
     const errorMessage = this.extractErrorMessage(errorJson, bodyText);
 
     if (!retryMs) {

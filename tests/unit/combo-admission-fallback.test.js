@@ -111,6 +111,27 @@ afterEach(async () => {
   expect(getLocalSlotStatus().queued).toBe(0);
 });
 
+describe("request-scoped Antigravity refusal", () => {
+  it("falls through an inner combo without locking the next request out of the same account", async () => {
+    const model = "gemini-4-neon";
+    const account = await connectionsRepo.createProviderConnection({ provider: "antigravity", authType: "oauth", accessToken: "test", projectId: "test-project", isActive: true });
+    const leaf = `antigravity/${model}`;
+    graph["inner-ag"] = [leaf];
+    graph["outer-ag"] = ["inner-ag", "backup/model"];
+    const reason = "antigravity_request_refusal";
+    const response = Response.json({ error: { message: "request refused" } }, { status: 400 });
+    response[Symbol.for(reason)] = true;
+    mocks.handleChatCore.mockResolvedValueOnce({ success: false, response, status: 400, blockedReason: reason, upstreamError: { status: 429 } });
+    try {
+      expect(await (await handleChat(request("outer-ag"))).json()).toEqual({ provider: "backup" });
+      expect((await connectionsRepo.getProviderConnectionById(account.id))?.[`modelLock_${model}`]).toBeUndefined();
+      expect(await (await handleChat(request(leaf))).json()).toEqual({ provider: "antigravity" });
+      expect(mocks.handleChatCore.mock.calls.map(([call]) => call.modelInfo.provider)).toEqual(["antigravity", "backup", "antigravity"]);
+    } finally { await connectionsRepo.deleteProviderConnection(account.id); }
+  });
+});
+
+
 describe("real combo routing and account admission", () => {
   it.each([{ previous_response_id: "resp_external" }, { conversation: "conv_external" }])("rejects server state before combo/account fallback: %j", async state => {
     const response = await handleChat(new Request("https://router.test/v1/responses", {

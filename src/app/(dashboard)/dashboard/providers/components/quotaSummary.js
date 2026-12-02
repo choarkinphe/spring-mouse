@@ -1,3 +1,19 @@
+// Group only effort variants with the same wire-ID stem. Two unrelated models
+// can have identical labels (or identical readings) without sharing an allowance.
+export function groupModelReadings(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const id = row.modelKey;
+    const suffix = /-(extra-low|extra-high|minimal|low|medium|high|xhigh|max)$/i.exec(id);
+    const label = /\s+\((extra low|extra high|minimal|low|medium|high|xhigh|max)\)$/i.exec(row.name);
+    const variant = suffix && label;
+    const key = variant ? `family:${id.slice(0, suffix.index)}` : `model:${id}`;
+    if (!groups.has(key)) groups.set(key, { key, name: variant ? row.name.slice(0, label.index) : row.name, readings: [] });
+    groups.get(key).readings.push({ quota: row, label: variant ? label[1] : row.name });
+  }
+  return [...groups.values()];
+}
+
 /**
  * Collapse one-shot bonus packs into a single quota row.
  *

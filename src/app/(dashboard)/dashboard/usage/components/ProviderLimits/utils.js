@@ -497,6 +497,7 @@ export function parseQuotaData(provider, data) {
             const windowLabel = quota.windowSeconds ? getQuotaWindowLabel(modelKey, quota.windowSeconds) : quota.displayName;
             normalizedQuotas.push({
               name: pool ? `${pool} · ${windowLabel || modelKey}` : quota.displayName || modelKey,
+              quotaSource: Object.hasOwn(quota, "pool") ? "account-pool" : "model-directory",
               ...(quota.poolDescription
                 ? { description: `包含：${String(quota.poolDescription).replace(/^Models within this group:\s*/i, "")}` }
                 : {}),

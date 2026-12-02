@@ -7,6 +7,21 @@ const windows = {
 };
 globalThis.fetch = function quotaFixtureFetch(input, init) {
   const url = input instanceof URL ? input.href : typeof input === "string" ? input : input?.url;
+  if (url === "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist") return Promise.resolve(Response.json({}));
+  if (url === "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary") return Promise.resolve(new Response(null, { status: 403 }));
+  if (url === "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels") {
+    const entries = [
+      ["gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)", 0.75],
+      ["gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)", 1],
+      ["gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", 0],
+    ];
+    return Promise.resolve(Response.json({
+      agentModelSorts: [{ groups: [{ modelIds: entries.map(([id]) => id) }] }],
+      models: Object.fromEntries(entries.map(([id, displayName, remainingFraction]) => [id, {
+        displayName, quotaInfo: { remainingFraction, resetTime: new Date(Date.now() + 3600000).toISOString() },
+      }])),
+    }));
+  }
   if (url === "https://opencode.ai/zen/go/v1/usage") return Promise.resolve(Response.json({ usage: windows }));
   if (url === "https://chatgpt.com/backend-api/wham/usage") return Promise.resolve(Response.json({
     plan_type: "pro", rate_limit: {

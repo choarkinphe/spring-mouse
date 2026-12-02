@@ -22,6 +22,7 @@ import { supportsMouseExecution } from "@/shared/constants/mouseSupport";
 import MouseExecutorChip from "./MouseExecutorChip";
 import CodeBuddyCheckin from "./CodeBuddyCheckin";
 import { summarizeQuotaRows } from "./quotaSummary";
+import ModelQuotaDetails from "./ModelQuotaDetails";
 import { cn } from "@/shared/utils/cn";
 import { formatDateTime, formatMonthDay } from "@/shared/utils/datetime";
 import { getAccountStatusInfo } from "@/shared/utils/connectionStatus";
@@ -228,6 +229,10 @@ function ChannelQuota({ quotas, loading }) {
 
   if (!quotas?.length) {
     return <div className="h-10" aria-label="暂无配额信息" />;
+  }
+
+  if (quotas.every((quota) => quota.quotaSource === "model-directory")) {
+    return <ModelQuotaDetails quotas={quotas} />;
   }
 
   return (
